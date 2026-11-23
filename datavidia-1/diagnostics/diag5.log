@@ -1,0 +1,5 @@
+sample rows 435080 customers 177564
+A. random holdout, all features            macroF1=0.4997  iters= 121  (113s)  top=['customer__address_quality', 'customer__complaint_index', 'kota_tujuan', 'hub__density_index', 'kota_asal', 'courier__courier_score']
+B. GROUP(customer) holdout, all features   macroF1=0.4943  iters= 121  (114s)  top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'kota_tujuan', 'kota_asal', 'courier__courier_score']
+C. random holdout, minus 8 noise cols      macroF1=0.5074  iters= 138  (91s)  top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'customer__credit_score', 'declared_value']
+D. GROUP(customer) holdout, minus noise    macroF1=0.5022  iters= 166  (119s)  top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'customer__credit_score', 'declared_value']

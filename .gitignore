@@ -1,0 +1,11 @@
+# Python environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Data & artefak besar (bisa dibangun ulang dari notebook)
+datavidia-1/cache/
+datavidia-1/data/
+*.zip
