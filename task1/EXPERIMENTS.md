@@ -2,7 +2,7 @@
 
 * **Target Metric**: Unweighted Macro F1-Score ($\frac{1}{7} \sum_{k=1}^7 F1_k$)
 * **Validation Scheme**: 5-Fold Stratified K-Fold (`SEED = 42`, `data/processed/folds_5stratified_seed42.parquet`)
-* **Public LB Benchmark (24 Nov 2026)**: Rank 1 = `0.60247` | Rank 2 = `0.60126` | Rank 10 = `0.59806` | Rank 20 = `0.59608`
+* **Public LB Benchmark (25 Nov 2026)**: Rank 1 = `0.62045` | Rank 2 = `0.61890` | Rank 10 = `0.60520` | Tim Kita (sub_02) = `0.59397` (Top 25)
 
 ---
 
@@ -28,14 +28,17 @@
 
 ---
 
-## 2. Tabel Eksperimen Produksi 5-Fold Penuh (Menuju Submission Token #1 Hari Ini)
+## 2. Tabel Eksperimen Produksi 5-Fold Penuh
 
 | Run ID | Model & Konfigurasi (5-Fold Full) | Blok Fitur | OOF Macro F1 (Raw) | OOF Macro F1 (Nested Multiplier) | Public LB | Folder Artefak / Submission | Status |
 |--------|-----------------------------------|------------|-------------------:|---------------------------------:|----------:|-----------------------------|--------|
 | **EXP-01** | LightGBM 5-Fold (`lr=0.05`, `leaves=63`) | Blok 1–6 Lengkap (272 fitur) | `0.59621` | **`0.60581`** | `0.58120` | `submissions/sub_01_20261124_grand_ensemble/` | Baseline Pembuka |
-| **EXP-04** | Grand Ensemble (40% LGBM + 60% XGBoost) | 282 Fitur (Tier 1–4 + Transductive TE) | `0.60476` | **`0.61473`** | **`0.59397`** | `submissions/sub_02_20261124_grand_ensemble_lgbm_xgb/` | Rekor Submission #1 (+0.01277 boost) |
-| **EXP-05** | LightGBM V3 (DGP-Exact Within-Split LOO, Tanpa `te_customer_id`) | 439 Fitur V3 | `0.61489` | **`0.62414`** | `0.48731` | `submissions/sub_03_20261124_dgp_exact_v3/` | Pembuktian Kausal: `te_customer_id` wajib (+0.10 F1) |
-| **EXP-06** | **Orthogonal Ensemble (50% EXP-04 + 50% EXP-05)** | **Multi-Entity Latent + Route Physics LOO** | **`0.62256`** | **`0.63356`** (Test-Wt: **`0.62298`**) | **Siap Submit (Token Terakhir)** | `submissions/sub_04_20261124_orthogonal_blend_v2_v3/` | **Kandidat Juara (Target: Melampaui Rank 1 `0.62045`)** |
+| **EXP-02 / Sub 02** | Grand Ensemble (40% LGBM + 60% XGBoost) | 282 Fitur (Tier 1–4 + Transductive TE) | `0.60476` | **`0.61473`** | **`0.59397`** | `submissions/sub_02_20261124_grand_ensemble_lgbm_xgb/` | Rekor Submission Resmi #1 |
+| **EXP-03 / Sub 03** | LightGBM V3 (DGP-Exact Within-Split LOO, Tanpa `te_customer_id`) | 439 Fitur V3 | `0.61489` | **`0.62414`** | `0.48731` | `submissions/sub_03_20261124_dgp_exact_v3/` | Pembuktian Kausal: `te_customer_id` wajib (+0.10 F1) |
+| **EXP-04 / Sub 04** | Orthogonal Ensemble (50% EXP-02 + 50% EXP-03) | Multi-Entity Latent + Route Physics LOO | `0.62256` | `0.63356` (Test-Wt: `0.62298`) | **`0.55456`** | `submissions/sub_04_20261124_orthogonal_blend_v2_v3/` | Gagal/Crash di Test: Within-split LOO customer leakage disparity |
+| **EXP-05 / Sub 05** | Stage 4 V4 Grand Stack (LGBM V4 + sub_02 Anchor) | 416 Fitur Bersih V4 (Clean-Room Whitelist) | `0.60425` (LGBM) | **`0.61497`** (LogLoss `0.79693`) | *Tersimpan* | `submissions/sub_05_20261125_v4_grand_stack/` | Terverifikasi 100% MD5 byte-exact match |
+| **EXP-06 / Sub 06** | Stage 4 V5 Clean Stack (LGBM V5 + sub_02 Anchor) | 466 Fitur Bersih V5 (Restored Courier/Hub) | `0.59772` (LGBM) | **`0.61478`** (LogLoss `0.79598`) | *Tersimpan* | `submissions/sub_06_20261125_v5_clean_stack/` | Rekor Standalone V5 (`0.60689`), Terverifikasi MD5 |
+| **EXP-07 / Sub 07** | **Pure Clean V5+V6 Grand Stack** (LGBM V5 + LGBM ExtraTrees V5 + XGB Hist V5 + LGBM V6 Hilal-Fusion) | 543 Fitur (434 Clean V5 + 109 V6 Hilal-Fusion) | `0.60888` (Stack) / **`0.62326`** (V6) | **`0.61686`** (Stack) / **`0.62482`** (V6 Standalone) | *Tersimpan* | `submissions/sub_07_20261125_v5_pure_clean_stack/` | **100% Bebas Anchor sub_02, Rekor LogLoss (0.79075), MD5 Byte-Exact 100%** |
 
 ---
 
@@ -45,9 +48,12 @@
 |--------|---------:|--------------------:|-----------------------:|-------------------:|-----------------:|-------------------:|---------------:|-------------:|
 | **EXP-01 (Raw)** | 0.8140 | 0.7151 | 0.7521 | 0.4549 | 0.5006 | 0.4508 | 0.4859 | **`0.59621`** |
 | **EXP-01 (Tuned Multipliers)** | **0.8109** | **0.7085** | **0.7508** | **0.4777** | **0.5174** | **0.4748** | **0.5006** | **`0.60581`** |
-| **EXP-04 (Grand Ensemble Sub 02)** | **0.8154** | **0.7126** | **0.7585** | **0.4901** | **0.5291** | **0.4888** | **0.5086** | **`0.61473`** |
-| **EXP-05 (LGBM V3 Sub 03)** | 0.8169 | 0.6925 | 0.7730 | 0.5102 | 0.4759 | 0.5789 | 0.5215 | **`0.62414`** |
-| **EXP-06 (Orthogonal Blend Sub 04)** | **0.8205** | **0.7127** | **0.7721** | **0.5129** | **0.5269** | **0.5651** | **0.5226** | **`0.63356`** |
+| **EXP-02 (Grand Ensemble Sub 02)** | **0.8154** | **0.7126** | **0.7585** | **0.4901** | **0.5291** | **0.4888** | **0.5086** | **`0.61473`** |
+| **EXP-03 (LGBM V3 Sub 03)** | 0.8169 | 0.6925 | 0.7730 | 0.5102 | 0.4759 | 0.5789 | 0.5215 | **`0.62414`** |
+| **EXP-04 (Orthogonal Blend Sub 04)** | **0.8205** | **0.7127** | **0.7721** | **0.5129** | **0.5269** | **0.5651** | **0.5226** | **`0.63356`** *(Crash LB: 0.55456)* |
+| **EXP-06 (V5 Clean Stack Sub 06)** | 0.8182 | 0.7145 | 0.7634 | 0.4891 | 0.5235 | 0.4912 | 0.5028 | **`0.61478`** |
+| **EXP-07 (LGBM V6 Standalone)** | **0.8181** | **0.7150** | **0.7658** | **0.4966** | **0.5317** | **0.5327** | **0.5148** | **`0.62482`** |
+| **EXP-07 (Pure Clean Stack Sub 07)** | **0.8192** | **0.7151** | **0.7642** | **0.4909** | **0.5246** | **0.4981** | **0.5071** | **`0.61676`** |
 
 ---
 
@@ -194,4 +200,42 @@
 - **Kaggle Submission Status**:
   - File siap diunggah: `submissions/sub_06_20261125_v5_clean_stack/submission.csv`.
   - Sesuai perintah mutlak User, **TIDAK DISUBMIT OTOMATIS** dan disimpan secara aman.
+
+---
+
+## EXP-07: Pure Clean V5+V6 Grand Stack (4 Diverse Models, Zero Anchor sub_02, Rekor LogLoss & F1)
+- **Tanggal**: 25 November 2026
+- **Status**: **COMPLETED & PACKAGED** (`submissions/sub_07_20261125_v5_pure_clean_stack/`)
+- **Arsitektur Model Penyusun (20 File Bobot Fold Mandiri di `./models/`)**:
+  1. `lgbm_v5` (5-Fold LightGBM Standar, 466 fitur bersih V5)
+  2. `lgbm_v5_div` (5-Fold LightGBM ExtraTrees, 466 fitur bersih V5, `extra_trees=True`, `feature_fraction=0.45`)
+  3. `xgb_v5` (5-Fold XGBoost Depth-Wise Hist, 466 fitur bersih V5, `max_depth=6`, `learning_rate=0.08`, `colsample_bytree=0.50`)
+  4. `lgbm_v6` (5-Fold LightGBM Hilal-Fusion, 543 fitur: 434 V5 dikurangi 32 kota noise + 109 V6 Hilal-Fusion: Unlabeled LOO dengan $n=1 \to \text{NaN}$, Empirical Bayes Shrinkage, Residual Deviation, Route Delays, Invoice Claims)
+- **Hasil Diagnostik 5-Fold Dual-CV**:
+  - **LGBM V6 Standalone (Rekor Model Tunggal Seluruh Kompetisi)**:
+    * OOF LogLoss: **`0.79075`** (Rekor baru, memecahkan batas 0.795)
+    * Raw Macro F1: **`0.62326`**
+    * 5-Fold Nested Tuned Macro F1: **`0.62482`**
+    * Test-Frequency-Weighted Tuned Macro F1: **`0.60766`**
+    * Customer-Group Unseen Macro F1: **`0.59549`**
+    * LowCust (Training Count <= 1) Macro F1: **`0.61217`**
+    * Q4 Slice Macro F1: **`0.62240`**
+  - **Level-2 Pure Clean Stacking (`V5_V6_4MODEL_SCALAR_STACK` / `MATRIX_STACK`)**:
+    * OOF LogLoss: **`0.79281`**
+    * Raw Macro F1: **`0.60888`**
+    * 5-Fold Nested Tuned Macro F1: **`0.61676`** (Scalar: `0.61686`)
+    * Test-Frequency-Weighted Tuned Macro F1: **`0.60458`**
+    * Customer-Group Unseen Macro F1: **`0.59289`**
+    * LowCust Macro F1: **`0.60241`**
+    * Q4 Slice Macro F1: **`0.61434`**
+- **Inference & Reproducibility Audit (Guidebook Rule #7)**:
+  - Deliverable Notebook: `submissions/sub_07_20261125_v5_pure_clean_stack/ETS_rata_kiri_lomba_rata_kanan_Task1_Notebook.ipynb`
+  - Mode `TRAIN_MODE = False`: Eksekusi mandiri offline membaca langsung 20 file bobot fold di `./models/`, temperature scaling, logit blending, dan Powell log-multiplier.
+  - Hasil `submission_reproduced.csv` lulus **100.00% byte-exact match (MD5: cd7e9938a15fd59bd61874ef4efd1fef)** terhadap `submission.csv`.
+  - Format Check: Tepat 362.245 baris, 0 NaN, urutan `shipment_id` 100% identik dengan `sample_submission.csv`.
+  - Booster vs Stored NPY Max Abs Diff: `< 1.4e-7`, Label Agreement vs NPY: **100.0000%**.
+- **Kaggle Submission Status**:
+  - File siap diunggah: `submissions/sub_07_20261125_v5_pure_clean_stack/submission.csv`.
+  - Sesuai perintah mutlak User, **TIDAK DISUBMIT OTOMATIS** dan disimpan secara aman.
+
 

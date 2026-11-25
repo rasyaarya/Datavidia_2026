@@ -37,11 +37,17 @@ submissions/
 !thresholds.json
 !ensemble_config.json
 !config.json
-!v4_selected_features.json
+!*selected_features*.json
 
 # Logs
 logs/
+task1/logs/
 *.log
+
+# Task-level symlinks
+task1/data
+task1/models
+task1/submissions
 
 # Python cache & virtualenv
 __pycache__/

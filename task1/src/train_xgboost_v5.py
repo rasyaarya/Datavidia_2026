@@ -125,35 +125,51 @@ def main():
         "objective": "multi:softprob",
         "num_class": 7,
         "tree_method": "hist",
-        "max_depth": 7,
-        "learning_rate": 0.05,
-        "colsample_bytree": 0.65,
-        "subsample": 0.8,
+        "max_depth": 6,
+        "max_bin": 256,
+        "learning_rate": 0.08,
+        "colsample_bytree": 0.50,
+        "subsample": 0.80,
         "min_child_weight": 50,
         "reg_alpha": 1.0,
         "reg_lambda": 5.0,
         "random_state": 42,
-        "n_jobs": -1,
+        "n_jobs": 16,
         "enable_categorical": True
     }
 
     fold_f1s = []
     
     for fold in range(5):
-        print(f"\n--- Training XGBoost V5 Fold {fold}/4 ---", flush=True)
         t_fold = time.time()
-        
         tr_mask = (folds != fold)
         val_mask = (folds == fold)
-        
-        X_tr, y_tr = df_train.loc[tr_mask, feat_cols], y_train[tr_mask]
         X_val, y_val = df_train.loc[val_mask, feat_cols], y_train[val_mask]
+        model_path = os.path.join(MODELS_DIR, f"xgb_fold_{fold}.json")
+
+        if os.path.exists(model_path) and os.path.getsize(model_path) > 100000:
+            print(f"\n--- Loading existing XGBoost V5 Fold {fold}/4 from {model_path} ---", flush=True)
+            model = xgb.XGBClassifier(enable_categorical=True, n_jobs=16)
+            model.load_model(model_path)
+            val_preds_prob = model.predict_proba(X_val)
+            oof_probs[val_mask] = val_preds_prob
+            test_preds_prob = model.predict_proba(df_test[feat_cols])
+            test_probs += (test_preds_prob / 5.0)
+            fold_raw_f1 = f1_score(y_val, val_preds_prob.argmax(axis=1), average="macro")
+            fold_f1s.append(fold_raw_f1)
+            print(f"Loaded Fold {fold} in {time.time()-t_fold:.2f}s | Raw Macro F1: {fold_raw_f1:.5f}", flush=True)
+            del X_val, y_val, model
+            gc.collect()
+            continue
+
+        print(f"\n--- Training XGBoost V5 Fold {fold}/4 ---", flush=True)
+        X_tr, y_tr = df_train.loc[tr_mask, feat_cols], y_train[tr_mask]
         
-        model = xgb.XGBClassifier(**xgb_params, n_estimators=2000, early_stopping_rounds=50)
+        model = xgb.XGBClassifier(**xgb_params, n_estimators=380, early_stopping_rounds=25)
         model.fit(
             X_tr, y_tr,
             eval_set=[(X_val, y_val)],
-            verbose=100
+            verbose=50
         )
         
         # OOF Predictions
@@ -169,7 +185,6 @@ def main():
         print(f"Fold {fold} finished in {time.time()-t_fold:.2f}s | Best Iter: {model.best_iteration} | Raw Macro F1: {fold_raw_f1:.5f}", flush=True)
         
         # Save model artifact
-        model_path = os.path.join(MODELS_DIR, f"xgb_fold_{fold}.json")
         model.save_model(model_path)
         
         del X_tr, y_tr, X_val, y_val, model
