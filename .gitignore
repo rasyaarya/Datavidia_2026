@@ -40,14 +40,16 @@ submissions/
 !*selected_features*.json
 
 # Logs
-logs/
-task1/logs/
+**/logs/
 *.log
 
-# Task-level symlinks
-task1/data
-task1/models
-task1/submissions
+# Task-level symlinks and datasets
+**/data
+**/data/
+**/models
+**/models/
+**/submissions
+**/submissions/
 
 # Python cache & virtualenv
 __pycache__/

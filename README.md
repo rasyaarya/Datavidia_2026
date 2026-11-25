@@ -12,7 +12,7 @@ Repositori ini dirancang secara modular untuk menampung seluruh tahapan dan task
 
 ```text
 Datavidia_2026/
-├── task1/                                 # Task 1: Logistics Delivery Status Classification (Penyisihan)
+├── task1/                                 # Task 1: Logistics Delivery Status Classification (Kaggle Comp 1)
 │   ├── src/                               # Script pipeline pemrosesan data, fitur, training, & stacking
 │   ├── notebooks/                         # Notebook mandiri kompetisi (reproducible offline inference)
 │   ├── task1_final.ipynb                  # Notebook final Task 1
@@ -20,18 +20,19 @@ Datavidia_2026/
 │   ├── tasks/                             # Spesifikasi arsitektur per fase eksperimen
 │   ├── tests/                             # Unit tests & verifikasi integritas data
 │   ├── logs/                              # Log eksekusi pelatihan & optimasi
+│   ├── data -> /mnt/windows/datavidia_data# Symlink dataset Kaggle Task 1
+│   ├── models -> ...                      # Symlink penyimpanan bobot model Task 1
+│   ├── submissions -> ...                 # Symlink paket submission Task 1
+│   ├── AGENTS.md                          # Aturan & protokol eksekusi Task 1
 │   ├── EXPERIMENTS.md                     # Ledger lengkap seluruh eksperimen & perbandingan metrik
 │   ├── PLAN.md                            # Rencana arsitektur & eksekusi Task 1
-│   └── EDA_REPORT.md                      # Laporan eksplorasi forensik & analisis DGP
+│   ├── EDA_REPORT.md                      # Laporan eksplorasi forensik & analisis DGP
+│   └── README.md                          # Dokumentasi spesifik Task 1
 │
-├── task2/                                 # Task 2: (Reserved untuk babak / task berikutnya)
+├── task2/                                 # Task 2: Kaggle Comp 2 (Akan dibuat saat task 2 dirilis)
 │
-├── data -> /mnt/windows/datavidia_data    # Symlink partisi data mentah & perantara
-├── models -> ...                          # Symlink penyimpanan bobot model terlatih
-├── submissions -> ...                     # Symlink paket submission resmi
-├── AGENTS.md                              # Aturan & protokol eksekusi AI/Developer
 ├── README.md                              # Dokumentasi repositori utama
-└── .gitignore                             # Proteksi data leakage & binari besar
+└── .gitignore                             # Global multi-task gitignore
 ```
 
 ---
