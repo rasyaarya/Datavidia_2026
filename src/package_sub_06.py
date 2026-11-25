@@ -163,9 +163,12 @@ def main():
     candidate_sub_csv = os.path.join(MODELS_DIR, "stack_v5", "submission_v5_candidate.csv")
     final_sub_csv = os.path.join(SUB_DIR, "submission.csv")
     
-    # 1. Copy candidate submission
-    shutil.copyfile(candidate_sub_csv, final_sub_csv)
-    print(f"Copied {candidate_sub_csv} -> {final_sub_csv}")
+    # 1. Align candidate submission to sample_submission.csv exact row order
+    sample_sub = pd.read_csv(SAMPLE_SUB_PATH)
+    cand_df = pd.read_csv(candidate_sub_csv)
+    sub_df = sample_sub[["shipment_id"]].merge(cand_df[["shipment_id", "status_penanganan"]], on="shipment_id", how="left")
+    sub_df.to_csv(final_sub_csv, index=False)
+    print(f"Aligned and saved {final_sub_csv} to exact sample_submission.csv order ({len(sub_df):,} rows)")
     
     # 2. Copy LightGBM V5 model weights
     for fold in range(5):

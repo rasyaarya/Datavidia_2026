@@ -94,6 +94,18 @@ def main():
     df_test = pd.read_parquet(TEST_PARQUET)
     print(f"Loaded Train {df_train.shape} and Test {df_test.shape} in {time.time()-t0:.2f}s", flush=True)
 
+
+    # --- V5 integrity guards (audit fix) ---
+    assert len(feat_cols) == 466, f"Expected 466 clean features, got {len(feat_cols)}"
+    assert len(set(feat_cols)) == 466, "Duplicate feature names"
+    assert not any(c in feat_cols for c in ["customer_id","courier_id","hub_id","kota_asal","kota_tujuan","target_idx","fold","shipment_id","status_penanganan"]), "ID/meta column leaked into features"
+    assert df_train["shipment_id"].is_monotonic_increasing and df_test["shipment_id"].is_monotonic_increasing, "shipment_id not sorted"
+    assert sorted(pd.unique(df_train["fold"]).tolist()) == [0,1,2,3,4], "Unexpected fold schema"
+    _fo = pd.read_parquet(os.path.join(PROCESSED_DIR, "folds_5stratified_seed42.parquet"))
+    _chk = df_train[["shipment_id","fold"]].merge(_fo[["shipment_id","fold"]], on="shipment_id", suffixes=("","_ref"), validate="one_to_one")
+    assert len(_chk)==len(df_train) and (_chk["fold"]==_chk["fold_ref"]).all(), "Fold assignment differs from folds_5stratified_seed42.parquet"
+    del _fo, _chk
+
     y_train = df_train["target_idx"].values
     folds = df_train["fold"].values
     ship_months = df_train["ship_month"].values
@@ -121,7 +133,7 @@ def main():
         "subsample_freq": 1,
         "reg_alpha": 2.0,
         "reg_lambda": 5.0,
-        "random_state": 4242,
+        "random_state": 42,
         "n_jobs": -1,
         "verbose": -1,
         "importance_type": "gain"

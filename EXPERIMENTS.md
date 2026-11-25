@@ -161,3 +161,37 @@
 - **Kaggle Submission Status**:
   - File siap diunggah: `submissions/sub_05_20261125_v4_grand_stack/submission.csv`.
   - Sesuai protokol ketat, **TIDAK DISUBMIT OTOMATIS** dan menunggu otorisasi/perintah eksplisit User.
+
+---
+
+## EXP-06: V5 Clean Stack (Restored Operational Behaviorals + Surge Dynamics + Grand Stacking)
+- **Tanggal**: 25 November 2026
+- **Status**: **COMPLETED & PACKAGED** (`submissions/sub_06_20261125_v5_clean_stack/`)
+- **Skrip**:
+  - Base Tables: `src/build_base_v5.py` (Domain ratio fixes, Markov scan bigrams, hub spatiotemporal monthly surge)
+  - Feature Matrix: `src/features_v5.py` (525 total features, including 84 restored courier & hub behaviorals)
+  - Ablation Gate: `src/ablation_v5_fold0.py` (Identified Abl-3 with 466 features as clean winner)
+  - 5-Fold Training: `src/train_lgbm_v5.py` (466 features, `learning_rate=0.05`, `leaves=63`)
+  - Level-2 Stacking: `src/stack_and_optimize_v5.py` (Temperature scaling + logit blend with verified `sub_02_anchor` + 5-fold nested threshold search)
+  - Packaging & Audit: `src/package_sub_06.py`
+- **Hasil Diagnostik 5-Fold CV**:
+  - **LGBM V5 Standalone (Rekor Standalone Baru)**:
+    - Raw Macro F1: **`0.59772`** (Naik signifikan dari V4 `0.5898` / V4 standalone `0.59373`!)
+    - 5-Fold Nested Tuned Macro F1: **`0.60689`** (Melompat +0.00264 di atas V4 standalone `0.60425`!)
+    - OOF LogLoss: **`0.80618`** (Jauh lebih terkalibrasi dibanding V4 `0.81433`)
+    - Q4 Slice F1: **`0.60373`** (Lonjakan spatiotemporal menyelesaikan bottleneck kuartal 4)
+    - LowCust / Cold-Start F1: **`0.60268`** (Generalisasi pelanggan unseen meningkat tajam)
+  - **Stage 4 V5 Grand Stack (LGBM V5 + sub_02 Anchor)**:
+    - OOF LogLoss: **`0.79598`** (Rekor LogLoss terbaik sepanjang kompetisi, mengalahkan sub_05 `0.79693` dan sub_02 `0.79880`!)
+    - 5-Fold Nested Tuned Macro F1: **`0.61478`**
+    - Q4 Slice Tuned F1: **`0.61193`**
+    - Low-Customer Tuned F1: **`0.60376`**
+- **Inference & Reproducibility Audit (Guidebook Rule #7)**:
+  - Deliverable Notebook: `submissions/sub_06_20261125_v5_clean_stack/ETS_rata_kiri_lomba_rata_kanan_Task1_Notebook.ipynb`
+  - Mode `TRAIN_MODE = False`: Eksekusi mandiri offline menghasilkan `submission.csv` yang **100.00% byte-exact (MD5: f4ee487128b98a9ef0348d1c0458b9a3)**.
+  - Agreement vs `sub_05`: **97.18%**
+  - Agreement vs `sub_02` (LB 0.59397): **95.79%** (Stabilitas tinggi dengan koreksi sinyal fisik kurir & hub).
+- **Kaggle Submission Status**:
+  - File siap diunggah: `submissions/sub_06_20261125_v5_clean_stack/submission.csv`.
+  - Sesuai perintah mutlak User, **TIDAK DISUBMIT OTOMATIS** dan disimpan secara aman.
+
