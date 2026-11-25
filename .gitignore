@@ -1,11 +1,61 @@
-# Python environment
+# .gitignore for Datavidia 2026
+
+# Data directories and symlinks (Strictly never commit competition data)
+data
+data/
+raw_data/
+processed_data/
+*.csv
+*.parquet
+*.feather
+*.npy
+*.npz
+*.zip
+*.tar.gz
+
+# Model weights, Checkpoints, and symlinks (Heavy binaries)
+checkpoints/
+models
+models/
+*.pkl
+*.joblib
+*.cbm
+*.json
+*.txt
+*.pt
+*.pth
+*.h5
+*.keras
+
+# Submissions symlink and large files
+submissions
+submissions/
+*.sub.csv
+
+# Exception: Keep documentation, specs, and config json files
+!verification_report.json
+!thresholds.json
+!ensemble_config.json
+!config.json
+!v4_selected_features.json
+
+# Logs
+logs/
+*.log
+
+# Python cache & virtualenv
+__pycache__/
+*.py[cod]
+*$py.class
 .venv/
 venv/
-__pycache__/
-*.pyc
+env/
 .ipynb_checkpoints/
 
-# Data & artefak besar (bisa dibangun ulang dari notebook)
-datavidia-1/cache/
-datavidia-1/data/
-*.zip
+# Scratch, temp, and editor files
+scratch/
+temp/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
