@@ -1,0 +1,12 @@
+E3.1     random F1=0.5335 it=  94 nfeat=195 top=['customer__address_quality', 'te_courier_id_2', 'customer__complaint_index', 'te_courier_id_0', 'customer__credit_score', 'declared_value']
+E3.1     group  F1=0.5353 it= 108 nfeat=195 top=['customer__address_quality', 'te_courier_id_2', 'customer__complaint_index', 'te_courier_id_0', 'customer__credit_score', 'declared_value']
+E3.1     E2.1 + TE hub & courier | random 0.5335 group 0.5353 (158s)
+E3.1c    random F1=0.5658 it=  90 nfeat=202 top=['customer__address_quality', 'customer__complaint_index', 'te_courier_id_2', 'te_courier_id_0', 'declared_value', 'te_customer_id_1']
+E3.1c    group  F1=0.5293 it= 109 nfeat=202 top=['customer__address_quality', 'te_courier_id_2', 'customer__complaint_index', 'te_customer_id_1', 'te_courier_id_0', 'declared_value']
+E3.1c    E2.1 + TE hub, courier, customer | random 0.5658 group 0.5293 (234s)
+E3.4     random F1=0.5059 it= 136 nfeat=199 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'declared_value', 'customer__credit_score']
+E3.4     group  F1=0.5084 it= 165 nfeat=199 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'declared_value', 'customer__credit_score']
+E3.4     E2.1 + route2 | random 0.5059 group 0.5084 (254s)
+E3.7     random F1=0.5904 it= 136 nfeat=209 top=['co_loo_sc_gap_med', 'customer__address_quality', 'customer__complaint_index', 'co_loo_sc_q_med', 'cu_loo_sc_n_upaya', 'customer__credit_score']
+E3.7     group  F1=0.5858 it= 136 nfeat=209 top=['co_loo_sc_gap_med', 'customer__address_quality', 'customer__complaint_index', 'co_loo_sc_q_med', 'cu_loo_sc_n_upaya', 'customer__credit_score']
+E3.7     E2.1 + agregat LOO customer/kurir/hub (tanpa label) | random 0.5904 group 0.5858 (273s)

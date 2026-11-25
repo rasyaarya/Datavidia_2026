@@ -1,0 +1,11 @@
+id,tanggal,deskripsi,cv_random,cv_group,lb,catatan
+H0,2026-11-24 19:23,baseline harness (189 fitur),0.4986,0.5009,,"harness 35% cust, holdout fold0"
+E2.1,2026-11-24 19:27,buang 8 noise,0.5045,0.5053,,"harness 35% cust, holdout fold0"
+E3.3,2026-11-24 19:32,E2.1 + scan2 (laten robust),0.5057,0.5057,,"harness 35% cust, holdout fold0"
+E3.5,2026-11-24 19:36,E2.1 + inv2,0.5058,0.5048,,"harness 35% cust, holdout fold0"
+E3.1,2026-11-24 19:38,E2.1 + TE hub & courier,0.5335,0.5353,,"harness 35% cust, holdout fold0"
+E3.1c,2026-11-24 19:42,"E2.1 + TE hub, courier, customer",0.5658,0.5293,,"harness 35% cust, holdout fold0"
+E3.4,2026-11-24 19:47,E2.1 + route2,0.5059,0.5084,,"harness 35% cust, holdout fold0"
+E3.7,2026-11-24 19:51,E2.1 + agregat LOO customer/kurir/hub (tanpa label),0.5904,0.5858,,"harness 35% cust, holdout fold0"
+E3.8,2026-11-25 10:26,E3.7 + TE hub & courier (full train),0.5945,0.5931,,"harness 35% cust, holdout fold0"
+E3.9,2026-11-25 10:34,E3.7 + scan2+route2+inv2,0.588,0.5856,,"harness 35% cust, holdout fold0"

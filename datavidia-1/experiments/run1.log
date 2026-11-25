@@ -1,0 +1,12 @@
+H0       random F1=0.4986 it= 128 nfeat=189 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'kota_tujuan', 'kota_asal', 'courier__courier_score']
+H0       group  F1=0.5009 it= 149 nfeat=189 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'kota_tujuan', 'kota_asal', 'courier__courier_score']
+H0       baseline harness (189 fitur) | random 0.4986 group 0.5009 (317s)
+E2.1     random F1=0.5045 it= 173 nfeat=181 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'customer__credit_score', 'declared_value']
+E2.1     group  F1=0.5053 it= 165 nfeat=181 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'customer__credit_score', 'declared_value']
+E2.1     buang 8 noise | random 0.5045 group 0.5053 (235s)
+E3.3     random F1=0.5057 it= 139 nfeat=214 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'declared_value', 'customer__credit_score']
+E3.3     group  F1=0.5057 it= 166 nfeat=214 top=['customer__address_quality', 'customer__complaint_index', 'hub__density_index', 'courier__courier_score', 'declared_value', 'customer__credit_score']
+E3.3     E2.1 + scan2 (laten robust) | random 0.5057 group 0.5057 (314s)
+E3.5     random F1=0.5058 it= 153 nfeat=196 top=['customer__complaint_index', 'customer__address_quality', 'hub__density_index', 'courier__courier_score', 'declared_value', 'customer__credit_score']
+E3.5     group  F1=0.5048 it= 156 nfeat=196 top=['customer__complaint_index', 'customer__address_quality', 'hub__density_index', 'courier__courier_score', 'declared_value', 'customer__credit_score']
+E3.5     E2.1 + inv2 | random 0.5058 group 0.5048 (205s)

@@ -1,0 +1,6 @@
+E3.8     random F1=0.5945 it= 104 nfeat=223 top=['customer__address_quality', 'customer__complaint_index', 'te_courier_id_2', 'te_courier_id_0', 'co_loo_sc_gap_med', 'cu_loo_sc_n_upaya']
+E3.8     group  F1=0.5931 it= 117 nfeat=223 top=['customer__address_quality', 'customer__complaint_index', 'te_courier_id_0', 'te_courier_id_2', 'co_loo_sc_gap_med', 'cu_loo_sc_n_upaya']
+E3.8     E3.7 + TE hub & courier (full train) | random 0.5945 group 0.5931 (292s)
+E3.9     random F1=0.5880 it= 144 nfeat=275 top=['customer__address_quality', 'co_loo_sc_gap_med', 'customer__complaint_index', 'co_loo_sc_q_med', 'cu_loo_sc_n_upaya', 'customer__credit_score']
+E3.9     group  F1=0.5856 it= 143 nfeat=275 top=['customer__address_quality', 'co_loo_sc_gap_med', 'customer__complaint_index', 'co_loo_sc_q_med', 'cu_loo_sc_n_upaya', 'customer__credit_score']
+E3.9     E3.7 + scan2+route2+inv2 | random 0.5880 group 0.5856 (467s)
