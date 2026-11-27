@@ -1,0 +1,22 @@
+{
+  "classes": [
+    "Earthquake",
+    "Explosion",
+    "Fire",
+    "Hurricane",
+    "Tsunami",
+    "Volcano"
+  ],
+  "core_count": 1487,
+  "pseudo_count": 952,
+  "oof_macro_f1_r1": 0.8943960978085297,
+  "oof_macro_f1_r2": 0.9012304330287412,
+  "full_counts": {
+    "Volcano": 656,
+    "Hurricane": 624,
+    "Tsunami": 531,
+    "Fire": 480,
+    "Earthquake": 478,
+    "Explosion": 411
+  }
+}

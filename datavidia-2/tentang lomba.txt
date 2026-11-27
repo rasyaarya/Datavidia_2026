@@ -1,0 +1,107 @@
+Overview
+Citra udara dan satelit merekam permukaan bumi dari waktu ke waktu. Ketika sebuah fenomena terjadi, citra sesudah kejadian dapat memperlihatkan perubahan yang khas: tutupan vegetasi mengering, bekas terbakar menghitam, garis pantai mundur beberapa meter, atau hamparan material vulkanik perlahan menelan permukiman. Bagi mata yang terlatih, perbedaan itulah yang membisikkan jenis bencana yang baru saja lewat.
+
+Philipp, Technical Director dari Introspeksi Fenomena Institut Tanpa Bencana (IF ITB), tertidur di kursi kantornya. Sejak pagi, meja kerjanya bertumpukan dengan berkas-berkas laporan dari berbagai belahan dunia. Tim dokumentasi drone telah berhasil mengembalikan citra dari berbagai wilayah terdampak bencana ke meja Philipp. Setiap berkas berisi sepasang gambar: satu diambil sebelum kejadian, dan satunya diambil lagi setelah kejadian.
+
+Pada musim ketika bencana datang beruntun, tumpukan pasangan citra tumbuh setinggi layar monitor, sementara regu penyelamat, konvoi bantuan, dan petugas evakuasi menunggu arahan. Membuka dua gambar satu per satu untuk membandingkan perubahan yang terlihat menjadi pekerjaan yang tak pernah selesai. Namun, sebuah ide muncul ketika Philipp sedang doomscrolling: bagaimana jika sebuah model dapat membantu mengidentifikasi jenis bencana berdasarkan pasangan citra sebelum dan sesudah kejadian? Model tersebut dapat berfungsi sebagai penyaring awal untuk menentukan laporan mana yang perlu ditinjau lebih dahulu, sehingga tim analis memiliki lebih banyak waktu untuk menentukan langkah penanganan yang tepat.
+
+Namun, mewujudkan ide tersebut tidaklah sederhana. Pasangan citra yang masuk diambil dari ketinggian dan sudut yang berbeda, kadang tertutup awan, dan pencahayaannya bergeser antarwaktu. Beberapa fenomena meninggalkan pola yang mirip satu sama lain, seolah sengaja mengaburkan batas antara gempa, ledakan, dan badai. Model perlu tetap berguna pada citra-citra yang tidak sempurna itu, cukup andal untuk membantu analisis, cukup jujur untuk mengakui ketidakpastian. Keputusan akhir tetap di tangan analis; mesin hanya membantu mereka sampai di depan gambar yang tepat.
+
+Start
+
+2 days ago
+Close
+
+a day to go
+Description
+Dalam kompetisi ini, peserta diminta mengelompokkan 3.180 pasang citra udara ke dalam jenis fenomena yang terjadi. Setiap pasangan merepresentasikan satu lokasi dan sudut pandang yang sama, dibidik pada dua waktu.
+
+<Id>/
+├── pre.jpg    # citra sebelum kejadian
+└── post.jpg   # citra sesudah kejadian
+Setiap pasangan citra termasuk ke dalam tepat satu dari enam jenis fenomena berikut.
+
+Kelas	Deskripsi
+Earthquake	Guncangan akibat pelepasan energi di kerak bumi; sering meninggalkan pola kerusakan yang membentang luas
+Fire	Kebakaran pada vegetasi, lahan, atau bangunan; meninggalkan area terbakar yang gelap dan gersang
+Hurricane	Badai tropis berputar dengan angin kencang; merontokkan vegetasi dan merusak struktur secara tersebar
+Tsunami	Gelombang laut besar yang menggenangi daratan; mengubah garis pantai dan menyeret material
+Volcano	Aktivitas letusan gunung api; material vulkanik menutupi permukiman dan lahan sekitar
+Explosion	Ledakan besar yang merusak area di sekitar titik kejadian secara radiatif
+Evaluation
+Tujuan (Goal)
+Untuk setiap Id pada sample_submission.csv, prediksikan satu nilai Phenomenon, yaitu salah satu dari enam kelas di atas.
+
+Metrik (Metric)
+Submission dinilai dengan Macro F1-score, yaitu rata-rata F1-score dari enam kelas dengan bobot yang sama untuk tiap kelas, berapa pun jumlah sampelnya. Label setiap sampel dibandingkan dengan kunci jawaban yang disimpan panitia.
+
+
+
+di mana precision_k dan recall_k adalah precision dan recall untuk kelas ke-k, dan F1_k adalah F1-score untuk kelas ke-k.
+
+Karena tiap kelas berbobot sama, pemenang ditentukan oleh kemampuan mengenali kelas yang jarang, bukan sekadar menebak kelas mayoritas. Sebagai gambaran, sample_submission.csv yang seluruhnya berisi Earthquake hanya memperoleh skor sekitar 0,06. Nilai yang lebih tinggi lebih baik.
+
+Format File Submission (Submission File Format)
+File submission harus memuat seluruh 3.180 Id dan mengikuti format berikut:
+
+Id,Phenomenon
+000c166d1af6,Earthquake
+0047c432f3c2,Fire
+006b070b2644,Hurricane
+etc.
+Nilai Phenomenon harus salah satu dari enam kelas di atas, diawali huruf kapital tepat seperti tertulis, dan setiap Id wajib muncul tepat satu kali. Id yang duplikat, Id yang tidak dikenal, atau label di luar daftar akan dianggap salah. Tidak ada syarat jumlah minimum per kelas. Contoh format tersedia di sample_submission.csv.
+
+Dataset Description
+Dataset Description
+Data kompetisi berupa 3.180 pasang citra udara dari berbagai belahan dunia. Setiap pasangan menampilkan lokasi dan sudut pandang yang sama pada dua waktu berbeda, yaitu sebelum dan sesudah kejadian. Citra dihimpun dari beberapa wilayah yang berbeda-beda.
+
+Seluruh sampel berstatus uji. Yang diketahui hanya bahwa setiap sampel termasuk ke dalam tepat satu dari enam jenis fenomena: Earthquake, Fire, Hurricane, Tsunami, Volcano, dan Explosion.
+
+Fenomena/
+├── 000c166d1af6/
+│   ├── pre.jpg      # citra sebelum kejadian
+│   └── post.jpg     # citra sesudah kejadian
+├── 0047c432f3c2/
+│   ├── pre.jpg
+│   └── post.jpg
+└── ... (3.180 folder)
+sample_submission.csv
+Setiap folder sampel diidentifikasi oleh Id berupa string acak 12 karakter.
+Id tidak membawa urutan, wilayah, waktu, atau makna tersembunyi lainnya. Semua informasi yang dibutuhkan ada di piksel citra.
+
+
+Rules
+Ketentuan tim
+Satu tim terdiri atas 3 peserta.
+Seluruh anggota tim harus berasal dari perguruan tinggi yang sama.
+Setiap peserta hanya boleh terdaftar pada satu tim.
+Semua prediksi dikirim melalui akun Kaggle tim yang didaftarkan.
+Tim pada kaggle yang dinyatakan valid adalah tim yang berisi semua anggota yang terdaftar, jika kurang maka tim dinyatakan tidak valid dan akan didiskualifikasi.
+Submission prediksi
+Setiap tim boleh mengirim paling banyak 3 submission dalam satu hari.
+Jika terdapat tim yang melakukan submission lebih dari batas submission dengan alasan apapun, akan didiskualifikasi.
+Dari seluruh submission yang dikirim, satu submission terbaik akan digunakan dalam evaluasi pada bagian data private.
+Skor private tim ditentukan oleh skor tertinggi dari submission terpilih tersebut.
+Submission harus mengikuti skema berkas yang dijelaskan di halaman kompetisi.
+Jadwal dan pembagian skor
+Tanggal mulai kompetisi, tenggat submission, dan pengumuman resmi mengikuti informasi pada halaman Kaggle di bagian Overview → Timeline. Perubahan jadwal akan diumumkan melalui kanal resmi kompetisi.
+Public leaderboard menggunakan sekitar 30% sampel yang dipilih secara acak. Skornya dapat dipantau selama kompetisi.
+Private leaderboard menggunakan sekitar 70% sampel yang tersisa dan menjadi bagian utama penentuan skor akhir.
+Data dan berkas kompetisi tidak boleh dibagikan atau dipublikasikan di luar kebutuhan partisipasi dalam kompetisi.
+Batas penggunaan metode dan model
+Prediksi wajib dihasilkan oleh model. Mengisi label secara manual, melakukan hardcoding, atau mengirim prediksi yang tidak dihasilkan model dilarang.
+Kunci jawaban panitia (GT) tidak boleh diakses, diperkirakan dari berkas selain citra, ditebak dari skor leaderboard, atau digunakan untuk menyusun prediksi. Mengirim banyak submission untuk merekonstruksi label sampel termasuk pelanggaran.
+LLM, AutoML, dan AI generatif tidak boleh digunakan untuk menghasilkan prediksi atau konten keluaran yang menjadi bagian dari submission.
+Model yang bergantung pada prompt teks, titik, kotak, atau masukan interaktif lainnya dilarang, termasuk SAM dan CLIP dengan prompt.
+Visual Language Model (VLM), termasuk GPT-4o, Gemma, dan model sejenis, tidak boleh digunakan untuk menghasilkan prediksi.
+Image Foundation Model hanya dapat digunakan jika merupakan pure-vision model yang menerima citra tanpa prompt sebagai masukan model. Model tersebut tidak boleh bergantung pada prompt teks atau prompt interaktif.
+Data eksternal berlabel tidak boleh ditambahkan ke data pelatihan. Bobot pretrained yang digunakan harus tersedia untuk publik, dan sumber, versi, serta modifikasinya perlu dicantumkan di notebook.
+Peserta harus mengembangkan dan menjalankan proses pelatihan serta inferensi model yang digunakan untuk submission.
+Kode, notebook, atau strategi milik tim lain tidak boleh disalin atau dipertukarkan untuk menghasilkan submission. Sumber eksternal yang digunakan harus disebutkan dengan jelas.
+Notebook dan berkas model
+Setiap tim wajib menyerahkan notebook yang menjelaskan pemrosesan data, pengembangan model, pelatihan, dan cara menghasilkan prediksi.
+Notebook harus dapat dijalankan untuk melakukan inferensi tanpa melatih ulang model dari awal.
+Simpan dan sertakan bobot atau checkpoint model bersama notebook. Format yang dapat diterima antara lain .pt, .pth, .h5, .keras, .pkl, .joblib, atau format lain yang dapat dimuat untuk menjalankan model tanpa pelatihan ulang.
+Notebook harus menyimpan kode yang menghasilkan keluaran yang ditampilkan. Hasil prediksi yang dimasukkan secara manual tidak dianggap sebagai keluaran model.
+Jelaskan dependensi dan langkah yang diperlukan agar penyelenggara dapat memuat model serta menjalankan inferensi.
+Tim yang mengikuti kompetisi dianggap telah membaca dan menyetujui aturan ini. Untuk pertanyaan mengenai penafsiran aturan, hubungi penyelenggara melalui kanal resmi Datavidia.
