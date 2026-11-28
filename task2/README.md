@@ -2,9 +2,13 @@
 
 Dokumentasi lengkap status terkini, temuan ilmiah, sejarah eksperimen, dan panduan reproduksi untuk **Task 2 (`task-2-datavidia-11-0`)** pada branch `rasya`.
 
-> **Status Terkini (`2026-11-28 16:47 WIB`)**:
+> **Status Terkini (`2026-11-28 19:15 WIB`)**:
 > - **Champion Public LB saat ini**: `EXP-05` (`0.30322` Macro F1).
-> - **Kandidat Terbaru Siap Submit (BELUM disubmit)**: **`EXP-22C-v2 K=6+VolcSplit`** (`exp22c_v2_k6_volcsplit.csv`, MD5 `f2841bf8904a843726692c6fa58fc712`) dan **`EXP-22C-v2 K=6`** (`exp22c_v2_k6_fixed.csv`, MD5 `0f73ab62336c925e848a78bf4038feb6`).
+> - **Kandidat #1 Siap Submit (BELUM disubmit)**: **`EXP-22C-v2 K=6+VolcSplit`** (`exp22c_v2_k6_volcsplit.csv`, MD5 `f2841bf8904a843726692c6fa58fc712`) & alternatif konservatif **`EXP-22C-v2 K=6`** (`0f73ab62`).
+> - **Eksperimen Baru (`EXP-23` / `EXP-23v2` / `EXP-24` / `EXP-25`)**:
+>   - `EXP-24` (`Swath/MTF + Border-Stitching`): **GUGUR falsifikasi** (`lift 1.48x`, `delta_L eta2=0.263`) -> dibatalkan otomatis.
+>   - `EXP-23v2` (`Louvain K=14, Q=0.7250` + smooth clean-epicenter): **PASS Gate 1 (`85.7%` split-half)**, `cloud eta2=0.0129` & `blur eta2=0.1235` terbersih, `V8 LOBO=4.179x` (`exp23v2_louvain_calibrated.csv`, MD5 `48e4350c`), tetapi `Explosion` masih lebar (`20.5%`) sehingga tetap di bawah `EXP-22C-v2 K=6+VolcSplit`.
+>   - `EXP-25` (`V9` Phase-Correlated Registration + `384px/512px` Bi-Temporal LoRA-24): **LIVE `QUEUED` di Kaggle GPU** (`syaaaja/datavidia26-task2-dinov3-sat-v9-bitemporal`).
 > - **Kuota Submit (`2026-11-28 UTC`)**: `1/3` terpakai (`EXP-21`), **`2/3` masih tersisa** (reset `2026-11-29 07:00 WIB`).
 
 ---

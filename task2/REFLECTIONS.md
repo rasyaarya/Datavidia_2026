@@ -127,3 +127,21 @@
   2. `PhysV4` memperbaiki swap `Tsunami` ↔ `Earthquake` (menghukum `pre_coast_edge_frac` & `water_contrast` pada `Earthquake`) + kalibrasi Sinkhorn final menjaga `Earthquake = 21.89%` (bukan `27.55%`).
   3. **Temuan Auditor Independen (Flash, fresh context)**: `EXP-22A` peringkat #3 (terlemah pada stabilitas, paritas, LOBO, dan `Explosion` rusak). `EXP-22C-v2 K=6` peringkat #1 paling stabil & konsisten, tetapi punya 1 bug: 197 tile laut (`pre_water=+0.94`) masih menempel di `Volcano`.
   4. **Perbaikan Bedah (`EXP-22C-v2 K=6 + VolcSplit`, MD5 `f2841bf8904a843726692c6fa58fc712`)**: Sub-split visual murni `KMeans(2)` khusus di dalam cluster `Volcano` (417 tile) memisahkan bersih **220 tile abu vulkanik (`pre_water=-0.12, delta_ash=+0.31, disp=-0.72`)** vs **197 tile laut (`pre_water=+0.94, delta_ash=-0.02` → dipindah ke `Tsunami`)**, menghasilkan **6/6 kelas #1 pada signature fisiknya masing-masing** dengan `CleanVsNonClean_r = +0.8709`, `PRE_ARI = 0.5025`, `noise η² = 0.0008`, `clip η² = 0.0041`, `delta_L η² = 0.0061`.
+
+## Refleksi #11 (2026-11-28 17:04 WIB) — Hasil Falsifikasi `EXP-23`, `EXP-24`, dan Peluncuran `EXP-25 (V9 BiTemporal GPU)`
+- **`EXP-24` (`pre.jpg` Swath/MTF & Border-Stitching) — FALSIFIKASI GAGAL (`ABORT`)**:
+  - `Swath/MTF` top-10 `V8_pre` lift hanya `1.48×` (target `>3×`), `Border Top<->Bot` hanya `1.28×`, `Lft<->Rgt` `1.27×`, dan `delta_L η² = 0.2633` + `blur η² = 0.1835`. **Dibatalkan otomatis** — tile tidak berbagi tepi mosaik langsung dan MTF/radiometri didominasi kecerahan/blur.
+- **`EXP-23` (Mutual-kNN Louvain Event Graph + Epicenter-Only `PhysV5`) — HASIL TERBELAH (Stage 1 MENANG BESAR, Stage 2 GAGAL FALSIFIKASI)**:
+  - **Stage 1 (Louvain Event Graph)**: **Modularity `Q = 0.7250`** (`K=14` komunitas event geografis alami, ukuran seimbang `110–451`), `post_noise_med η² = 0.0005`, dan **`blur_post_low_hf η² = 0.0791`** (3.3× lebih bersih dari `EXP-05 = 0.2589`!). Membuktikan secara matematis bahwa graf mutual-kNN `V8 [pre, post] + Reg4_pre` menangkap struktur komunitas event geografis yang sangat kuat.
+  - **Stage 2 (Epicenter-Only `PhysV5` top-15%)**: **GAGAL Gerbang Falsifikasi** — `Gate 1 (50/50 Epicenter Split Agreement) = 47.9%` (jauh di bawah `85%`), `Gate 4 (Biome-Ablation) = 42.9%`, `Explosion SNR = -0.134`, `Tsunami` menyusut ke `8.99%`. Penyebab: mengambil 15% dari komunitas ~120 tile menyisakan hanya ~15 tile berisik untuk rumus RGB manual. **Jangan submit `EXP-23` raw ini**; pertahankan **Stage 1 Louvain `Q=0.7250`**, lalu ganti Stage 2 dengan pemetaan berbasis `V9` bi-temporal + stabilitas penuh komunitas!
+- **`EXP-25` (`V9` Phase-Correlated Registration + `384px/512px` Bi-Temporal Intact-Patch Alignment LoRA-24)**:
+  - Berhasil di-push ke Kaggle GPU (`syaaaja/datavidia26-task2-dinov3-sat-v9-bitemporal`, status `QUEUED` -> berjalan ~35–45 menit di cloud).
+
+## Refleksi #12 (2026-11-28 19:15 WIB) — `EXP-23v2` (Louvain `Q=0.7250` Stage 2 Fixed) & Status `EXP-25 (V9)`
+- **`EXP-23v2` (`exp23v2_louvain_calibrated.csv`, MD5 `48e4350c`)**:
+  - Mengganti hard top-15% (`47.9%` split-half) dengan smooth clean-epicenter weighting (`0.50 + 0.50*sigmoid(sal)`) + `0.35*PhysV2 + 0.65*PhysV4` + difusi graf `W`:
+  - **Gate 1 (50/50 Split-Half Agreement)** melonjak **`47.9%` -> `85.7%` (PASS `> 85%`)**!
+  - **Korupsi Terbersih di `V8`**: `noise η² = 0.0004`, **`cloud η² = 0.0129`** (terendah dari semua model!), `clip η² = 0.0104`, **`blur η² = 0.1235`** (2.1× lebih bersih dari `EXP-05`).
+  - **`V8 LOBO = 4.179×`** (tertinggi!), `CleanVsNonClean_r = +0.8708`, `Earthquake = 21.32%`.
+  - **Kekurangan Jujur vs `EXP-22C-v2 K=6+VolcSplit`**: `Explosion` masih terlalu lebar (`20.5%`, `peak=+0.13`), `Earthquake` menyerap sebagian puing pesisir (`water_contrast=+0.28`), dan `ARI_EXP05 = 0.1356` lebih rendah dari `EXP-22C-v2 K=6+VolcSplit` (`0.3035`). Oleh karena itu **`EXP-22C-v2 K=6+VolcSplit` tetap #1 siap submit**, sementara `EXP-23v2` menjadi kandidat diversitas utama sambil menunggu `EXP-25 (V9)`.
+- **`EXP-25` (`syaaaja/datavidia26-task2-dinov3-sat-v9-bitemporal`)**: Per `19:15 WIB` masih `QUEUED` di antrean GPU Kaggle (didorong pukul `17:00 WIB`). Akan langsung diunduh & diaudit begitu status menjadi `COMPLETE`.
