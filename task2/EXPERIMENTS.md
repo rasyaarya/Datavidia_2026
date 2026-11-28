@@ -1,0 +1,32 @@
+# Experiment Ledger (Append-Only) — Task 2
+
+- **Competition**: Datavidia 11.0 — Task 2 (`task-2-datavidia-11-0`)
+- **Problem Type**: Zero-Label Unsupervised Bi-Temporal Disaster Change Classification (3,180 pairs, 6 classes)
+- **Official Metric**: Unweighted Macro F1-score (Public LB 30%, Private LB 70%)
+- **Unsupervised Audit Metrics**:
+  - `Sil-D/C/S` = Cosine Silhouette di ruang `DINOv2` / `ConvNeXt` / `Swin`
+  - `TTA-ARI` = Stability ARI pada 300 sampel TTA (rotasi 90° + flip)
+  - `Phys-Top1` = Diagonal Dominance (berapa dari 6 kelas yang rank #1 pada indeks fisika+PatchOT-nya)
+  - `ΔL-Rng` = Rentang rata-rata `delta_L_mean` antar-kelas (detektor confounder pencahayaan; makin kecil makin bersih)
+  - `Eq% / Min%` = Proporsi `Earthquake` (clue ~22%) & kelas terkecil (cegah Macro-F1 collapse)
+
+| Exp ID | Branch / Paradigm | Key Change | Sil (Joint / DINO / Conv / Swin) | TTA-300 ARI | Phys-Top1 (Diag) | ΔL-Rng | Eq% / Min% | Public LB | Coordinator Verdict |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| EXP-00 | Phase 0 Audit | Image forensics (3,180 pairs `1024×1024`, unaligned `gray_corr=0.048`) | — | — | — | — | — | — | Anchor |
+| EXP-01 | Branch A (`DINOv2-L`) | Pure DINOv2 `[q-p,q,p]` + Patch-OT, `GMM_Full K=24` + Sinkhorn | — / `+0.012` / `-0.009` / `-0.003` | `0.857` *(DINO)* | **`6/6`** (`+0.202`) | `6.09` | `20.3% / 8.6%` | — | **Partial Pass** (over-cluster merusak Sil) |
+| EXP-02 | Branch B (`ConvNeXt-L`) | Multi-stage s3/s4 + 96 `physics_v2`, `SphKMeans K=24` + Sinkhorn | — / `-0.023` / `-0.019` / `-0.009` | `0.377` *(pure s4)* | `5/6` (`+0.304`) | **`17.01`** | `22.3% / 10.8%` | — | **FAIL / REJECTED** (tercemar brightness shift `ΔL`) |
+| EXP-03 | Branch C (`Swin-L`) | Swin `[Zorth, Zp]` + Nystrom Spectral `K=30` + Sinkhorn | — / `-0.010` / `-0.013` / `-0.001` | `0.795` *(Swin)* | `5/6` (`+0.151`, Expl #4) | `9.28` | `20.5% / 10.8%` | — | **FAIL / FLAGGED** (Explosion rank 4/6, ARI rendah) |
+| **EXP-04A** | **Audited Synthesis** | **Joint 3-BB `[PRE, POST]` (tanpa `q-p` & tanpa physics di clustering), `KMeans K=6` + Hungarian** | **`+0.134` / `+0.072` / `+0.020` / `+0.032`** | `0.793` *(3-BB)* | `5/6` (`+0.134`) | **`5.45`** | `12.0% / 12.0%` | — | **PASS — Best Pure Geometry** |
+| **EXP-04C** | **Audited Synthesis** | **Joint 3-BB `[PRE, POST]` + Stable Patch-OT, `KMeans K=12` + Sinkhorn OT** | **`+0.076` / `+0.026` / `-0.015` / `-0.004`** | **`0.820` *(3-BB)*** | **`6/6`** (`+0.149`) | `7.08` | **`22.0% / 11.9%`** | — | **PASS — Top Candidate #1 (Balanced & 6/6 Phys)** |
+| **EXP-04E** | **Grand Consensus** | **Ensemble `04A + 04C + 04D` + kNN Graph Propagation (`X_vis`)** | **`+0.120` / `+0.028` / `-0.007` / `+0.005`** | `0.804` *(3-BB)* | `5/6` (`+0.155`) | **`5.79`** | **`23.0% / 5.2%`** | — | **PASS — Top Candidate #2 (High Geometry + Rare Priors)** |
+| **EXP-05A** | **5-Backbone Shield** | **5-BB (`Reg4-518+DINO+MAE+Conv+Swin`) Pure Visual `KMeans K=6` + Hungarian** | **`+0.126` (`Reg4 +0.074`, `DINO +0.072`, `Swin +0.028`, `Conv +0.015`)** | `0.850` *(5-BB)* | `4/6` (`+0.127`) | **`5.48`** | `12.7% / 12.7%` | — | **PASS — Pure Geometry Shield** |
+| **EXP-05D** | **5-Backbone Spectral** | **5-BB + Reg4 Patch-OT/Dispersion, `Nystrom Spectral K=12` + Sinkhorn OT** | **`+0.081` (`Reg4 +0.059`, `DINO +0.046`, `Swin +0.011`, `Conv +0.001`)** | **`0.903` *(5-BB, 95.7%)*** | **`6/6` (`+0.175`)** | **`5.72`** | **`21.1% / 7.8%`** | — | **PASS — Submit #2 (Highest Stability & Phys Diag)** |
+| **EXP-05_CHAMP** | **5-Backbone Parity Blend** | **Parity Ensemble (`KMeans12 + GMM12 + Spectral12`) + kNN Propagation** | **`+0.091` (`Reg4 +0.059`, `DINO +0.046`, `Swin +0.010`, `Conv +0.001`)** | **`0.882` *(5-BB, 94.7%)*** | **`6/6` (`+0.171`, ALL margins +)** | **`5.83`** | **`23.0% / 8.1%`** | **`0.30322`** | **Anchor LB #1 (Rezim B: 5× all-Eq, butuh Change-Attended Patch Pooling)** |
+| **EXP-06B** | **Structural Reconst. (`K=20`, Cloud-Clean)** | **4-Clean-BB (no MAE) + V3 Change-Attended + Same-Img Physics (`cloud_in` pen.), `Spectral K=20` + Unbalanced OT** | `Hyb +0.048` / `v3_imp +0.035` | `0.767` *(89.7%)* | **`6/6` (`+0.199`, ALL margins +)** | `6.13` | `16.0% / 11.1%` | — | **PASS — Cloud-Clean Hybrid K20 (`MD5=788c8fd5c0fb`)** |
+| **EXP-06D** | **Structural Consensus (Cloud-Clean)** | **Blend `EXP06B (Hyb K=20)` + `EXP06C (Pure Impact K=15)` + kNN Graph Refine** | `Hyb +0.045` / `v3_imp +0.032` | `0.759` *(88.7%)* | **`6/6` (`+0.198`, Eq `+0.340`, Volc `+0.180`, Fire `+0.087`)** | `6.17` | **`19.3% / 8.6%`** | — | **PASS — Top Reconstructed Candidate (`MD5=85737da34592`)** |
+| **EXP-07R** | **DINOv3-SAT + Reg4 CCA (`K=20`)** | **Cross-Backbone CCA (`DINOv3-SAT 512px` ↔ `DINOv2-Reg4 518px`), `Spectral K=20` + Unbalanced OT** | `CCA Sil +0.085` (`Clu-TTA 0.940 / 97.0%`) | **`0.968`** *(all-time high)* | **`6/6` (`+0.229`)** | *(WithinVar `0.877`)* | `9.6% / 9.6%` | **`0.19317`** | **FAIL LB (membuktikan pemetaan heuristik RGB gagal total)** |
+| **EXP-08** | **CCA_SAT_Reg4 (`K=24` FAQ #7)** | **Frozen `CCA_SAT_Reg4 Spectral K=24` + 24 Multi-Quantile Montages (12 pairs/cluster)** | **`+0.081`** (`Coh med 0.54`) | **`0.882` *(95.3%)*** | *(menunggu FAQ #7)* | — | — | — | **READY for Human FAQ #7 Naming (`cluster_montages/`)** |
+| **EXP-09** | **5-View SNF** | **Similarity Network Fusion (8 iter, 5 views: SAT+Reg4+Swin+Conv+Impact)** | `-0.019` *(SAT `-0.053`)* | `0.742` *(87.3%)* | — | — | `29.9% / 7.5%` | — | **REJECTED (over-smoothing, kalah di semua metrik vs EXP-08)** |
+| **EXP-10** | **Orth-CCA (`K=24`)** | **Lighting+Cloud-Orthogonalized CCA (`delta_L R² 0.646→0.107`, `cloud R² 0.367→0.084`)** | `+0.056` *(Coh med `0.472`)* | **`0.888` *(95.0%)*** | — | — | — | — | **Tradeoff (stabil & bebas lighting/cloud, tapi `char R²` turun `0.122→0.037`)** |
+| **EXP-11R** | **Full-512 D4 `DINOv3-SAT` Clean (`K=24`)** | **512px D4 4-rotasi + Cond-NLM + Border-Mask + Non-Spectral Orth (NO `Reg4 CCA`)** | **`+0.130`** *(Coh `0.461/0.668/0.790`)* | **`0.921` *(96.0%, TTA cos `0.984`)*** | *(siap FAQ #7)* | `clip 0.05`, `cloud 0.18`, `char 0.47`, `exg 0.70` | — | — | **Partial Pass (`noise R² 0.692` nonlinear)** |
+| **EXP-12** | **CORAL Full-512 D4 `DINOv3-SAT` (`K=24` / `K=12`)** | **Unsupervised CORAL (mean+cov align noisy→clean) + Non-Spectral Orth** | `+0.079` *(Coh `0.470/0.646/0.796`)* | **`0.904` *(95.7%, TTA cos `0.982`)*** | *(siap FAQ #7)* | **`noise -0.017`, `clip 0.052`, `char 0.446`, `water 0.420`, `exg 0.693`** | `18.8% / 6.5%` | — | **ALL HARD GATES PASS (`cluster_epicenters_exp12/`)** |

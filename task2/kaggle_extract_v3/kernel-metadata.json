@@ -1,0 +1,17 @@
+{
+  "id": "syaaaja/datavidia26-task2-change-attended-v3",
+  "title": "Datavidia26 Task2 Change Attended V3",
+  "code_file": "extract_v3.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [
+    "task-2-datavidia-11-0"
+  ],
+  "kernel_sources": [],
+  "model_sources": []
+}

@@ -1,0 +1,19 @@
+{
+  "id": "syaaaja/datavidia26-task2-cabang-c-spatial-swav-v7",
+  "title": "Datavidia26 Task2 Cabang C Spatial SwAV V7",
+  "code_file": "extract_v7_cabang_c_swav.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [
+    "task-2-datavidia-11-0"
+  ],
+  "kernel_sources": [
+    "syaaaja/datavidia26-task2-dinov3-sat-vicreg-v6"
+  ],
+  "model_sources": []
+}

@@ -38,6 +38,11 @@ submissions/
 !ensemble_config.json
 !config.json
 !*selected_features*.json
+!kernel-metadata.json
+
+# Task 2 local visualization symlinks
+task2/cluster_epicenters*
+task2/cluster_montages*
 
 # Logs
 **/logs/
