@@ -1,0 +1,19 @@
+{
+  "id": "syaaaja/datavidia26-task3-exp05-ttt-exp04v2",
+  "title": "datavidia26-task3-exp05-ttt-exp04v2",
+  "code_file": "run_exp05_ttt.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": [],
+  "competition_sources": [
+    "task-3-datavidia-11-0"
+  ],
+  "kernel_sources": [
+    "syaaaja/datavidia26-task3-exp04v2-causal-full"
+  ],
+  "model_sources": []
+}
