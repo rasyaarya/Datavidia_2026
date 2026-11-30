@@ -504,13 +504,13 @@ def main():
     amp_dtype = torch.bfloat16 if cap >= 8 else torch.float16
     use_scaler = (amp_dtype == torch.float16)
 
-    # Auto-tune micro-batch to keep effective batch = 64
+    # Auto-tune micro-batch to keep effective batch = 64 with safe VRAM headroom
     if vram_gb >= 35:
-        micro_bs, grad_accum, eval_bs = 64, 1, 64
-    elif vram_gb >= 20:
-        micro_bs, grad_accum, eval_bs = 32, 2, 48
-    else:
+        micro_bs, grad_accum, eval_bs = 32, 2, 64
+    elif vram_gb >= 18:
         micro_bs, grad_accum, eval_bs = 16, 4, 32
+    else:
+        micro_bs, grad_accum, eval_bs = 8, 8, 24
     print(f"EXP-08 Colab | GPU={gpu_name} ({vram_gb:.1f}GB, sm_{cap}x) | AMP={amp_dtype} | bs={micro_bs}x{grad_accum}=64", flush=True)
 
     train_df = pd.read_csv(os.path.join(args.data_dir, "train.csv"), keep_default_na=False)
