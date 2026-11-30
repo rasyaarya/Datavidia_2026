@@ -1,12 +1,11 @@
-# Hypothesis Queue — Datavidia 11.0 Task 3 (Diperbarui Setelah Blok 5 Jam)
+# Hypothesis Queue — Datavidia 11.0 Task 3 (Revisi Pasca-FAQ Resmi & LB #1 = 0.75319)
 
-> Diurutkan ulang berdasarkan bukti empiris Blok 5 Jam (`EXP-04` Causal Meta-Transformer = **0.64242 CV Acc@2** hanya dalam 6 epoch!).
+> Seluruh kandidat 100% patuh FAQ Resmi (ZERO TTT, ZERO synthetic data, ZERO symbolic search, ZERO pretrained decoder; 100% trained from scratch on `train.csv`).
 
-| Priority | Exp ID | Branch | Hipotesis | Expected Impact | Biaya | Status |
-|---:|---|---|---|---|---|---|
-| **0** | **SUB-01** | **Kalibrasi LB** | **Submit #1 (`exp04_causal_meta.csv`, CV `0.64242`, MD5 `321c154b144db4c5c7a179b64666df9c`)** untuk mengkalibrasi pipeline & titik jangkar Public LB (wajib sebelum >2 iterasi lanjutan — Anti-Goodhart Guard) | Wajib (Kalibrasi LB) | 1 kuota submit | **Menunggu Izin User** |
-| 1 | `EXP-04-TTA` | Jalur B | **Support-Order Permutation TTA (`M=6` permutasi support acak, `beam=6`)** langsung pada checkpoint `exp04_best.pt` — menargetkan 47% error *1-char off* tanpa training ulang | Tinggi (+3%–6% Acc@2 gratis) | ~25 mnt GPU | Ready |
-| 2 | `EXP-04v2` | Jalur B | **Full Convergence Causal Meta-Transformer** (lanjutkan/latih penuh **25–30 epoch** dengan *cosine decay*, `d_model=384` 10L dan/atau **Scale-Up `d_model=512` 12L ~38M param** di 2x T4, ~5–6 jam GPU) | **Sangat Tinggi (+15%–25% Acc@2 -> 80%+)** | ~5–6 jam GPU | Ready |
-| 3 | `EXP-05` | Jalur B (TTT) | **Test-Time Training (TTT)** berbasis *Leave-One-Out* khusus 150 mesin `TR` (13 kalimat) & uji pada `T` (6 kalimat) | Tinggi (khusus `TR` -> 90%+) | ~30 mnt GPU | Queued |
-| 4 | `EXP-07` | Jalur B/C Ortogonal | **Causal Meta-Transformer Format Word-Interleaved** (`w1>o1 w2>o2 ...`) atau **Hybrid GRU-Attention dengan Dense All-Sentence Loss** untuk keragaman ensemble sejati | Tinggi (+2%–4% Ensemble Acc@2) | ~4 jam GPU | Queued |
-| 5 | `EXP-08` | Ensemble | **Calibrated Probability Mixture / MBR Reranking** lintas `EXP-04v2` (10L + 12L) + `EXP-07` + Support-Order TTA + TTT | Tinggi (Final Champion + Shield) | 15 mnt CPU | Queued |
+| Priority | Exp ID | Platform | Hipotesis | Expected Impact | Status |
+|---:|---|---|---|---|---|
+| 1 | `EXP-07` | Kaggle GPU (sisa ~4-5j setelah selesai) | **Word-Interleaved 12L `d=512` (~39M)**, 1-token `wi->oi` alignment, dedicated `beam=8` + 6x TTA | Sangat Tinggi (target CV `0.80–0.88+`) | **RUNNING (~23:00 WIB)** |
+| 2 | `EXP-08` | **Google Colab GPU** | **Anti-Local-Optimum Word-Interleaved 12L `d=512`** (`dropout=0.10`, `wd=0.05`, EMA, Stochastic Support-Count Curriculum 4..12-shot) | Sangat Tinggi (pecah ceiling overfit ep-20) | **Ready (`task3/colab/train_exp08_colab.py`)** |
+| 3 | `EXP-09` | **Google Colab GPU** | **Prefix-LM Word-Interleaved** (*Bidirectional Self-Attention* penuh antar seluruh 6–13 kalimat support + Causal Query) — ortogonal secara fundamental terhadap Causal murni! | Tinggi (sintesis aturan order-invariant + ensemble) | Queued |
+| 4 | `EXP-10` | CPU / Colab GPU | **Orthogonal Ensemble Probability Reranking** (`EXP-04v2` Sentence-Level + `EXP-07` + `EXP-08` + `EXP-09` + Multi-Perm TTA) untuk memaksimalkan `Accuracy@2` | Tinggi (+3%–6% di atas single model terbaik) | Queued |
+| — | ~~`EXP-05-TTT`~~ | — | ~~Test-Time Training~~ | — | **BANNED (FAQ Resmi)** |

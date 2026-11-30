@@ -46,3 +46,11 @@
 - **Temuan Kritis**:
   1. Model memuncak di Epoch 14 lanjutan (total 20 epoch, `loss=0.1822`), lalu **overfit pada 28.600 mesin latih** (`loss` turun ke `0.1125` tetapi `FastVal` turun `0.677 -> 0.636`) karena `dropout=0.0` dan `weight_decay=0.01`.
   2. **`Beam@6 Recall = 80.55%`** (+9.39% di atas `Acc@2 = 71.16%`) dan **51.1% miss hanya salah 1 huruf** -> bukti bahwa **Ensemble reranking (`EXP-04v2 + EXP-07`)** + **Test-Time Training (TTT)** pada support mesin uji punya potensi lonjakan sangat besar!
+
+### Aturan Keras FAQ Resmi Task 3 (30 Nov 20:27 WIB) — BANNED-LIST PERMANEN
+- **DILARANG KERAS**: Test-Time Training (TTT) — dibatalkan permanen (`EXP-05-TTT` dihapus).
+- **DILARANG KERAS**: Menggunakan baris `support` di `test.csv` sebagai data training.
+- **DILARANG KERAS**: Program pencarian kombinasi operasi simbolik buatan tangan (symbolic search).
+- **DILARANG KERAS**: Data sintetis dalam bentuk apa pun (termasuk *alphabet permutation* atau pembuatan mesin/kalimat baru).
+- **DILARANG KERAS**: Pretrained model dengan decoder (GPT, ByT5, T5, dll.); hanya encoder murni yang diizinkan jika memakai pretrained (seluruh model kita dilatih 100% dari nol -> aman).
+- **DIIZINKAN**: Acak urutan kalimat dalam 1 mesin saat training, memakai potongan/subset kalimat train, pencocokan `task_id` umum untuk 13 baris `TR`, dan training di Google Colab + Google Drive (selama notebook final dapat dijalankan panitia).
