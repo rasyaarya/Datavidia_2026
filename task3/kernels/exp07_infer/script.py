@@ -597,20 +597,22 @@ def main():
     test_items = [tq_map[rid] for rid in sub_sample["row_id"]]
     print(f"Loaded {len(test_items)} test queries across {test_df['task_id'].nunique()} tasks.", flush=True)
 
-    ckpt = torch.load(weights_path, map_location="cpu", weights_only=True)
-    cfg = ckpt.get("config", CFG)
+    ckpt = torch.load(weights_path, map_location="cpu")
+    # ckpt is state_dict directly or dict with 'model'
+    state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
 
     eval_models = []
     for g in range(max(1, n_gpus)):
         m = InterleavedMetaTransformer(
             vocab_size=VOCAB_SIZE,
-            d_model=cfg["d_model"],
-            n_layers=cfg["n_layers"],
-            n_heads=cfg["n_heads"],
-            max_len=cfg["max_len"],
-            amp_dtype=amp_dtype,
+            d_model=CFG["d_model"],
+            n_heads=CFG["n_heads"],
+            d_ff=CFG["d_ff"],
+            n_layers=CFG["n_layers"],
+            dropout=0.0,
+            max_len=2560,
         )
-        m.load_state_dict(ckpt["model"])
+        m.load_state_dict(state_dict)
         target_device = f"cuda:{g}" if torch.cuda.is_available() else "cpu"
         m.to(target_device).eval()
         eval_models.append(m)
