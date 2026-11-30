@@ -603,7 +603,7 @@ def main():
     eval_models = []
     for g in range(max(1, n_gpus)):
         m = InterleavedMetaTransformer(
-            vocab_size=len(VOCAB),
+            vocab_size=VOCAB_SIZE,
             d_model=cfg["d_model"],
             n_layers=cfg["n_layers"],
             n_heads=cfg["n_heads"],
