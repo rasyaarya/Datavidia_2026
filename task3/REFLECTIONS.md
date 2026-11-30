@@ -31,3 +31,12 @@
   - **Prioritas #2**: **Support-Order Permutation TTA (`M=4–8` permutasi support)** pada inferensi `EXP-04` (gratis tanpa retrain, mengagregasi log-probabilitas kandidat untuk memperbaiki 47% kasus *1-char off*!).
   - **Prioritas #3**: **Test-Time Training (TTT)** berbasis *Leave-One-Out* khusus 150 mesin `TR` (13 kalimat) dan uji pada `T` (6 kalimat).
   - **Prioritas #4**: **Jalur A+B Ortogonal Sejati** — jika membangun model kedua untuk ensemble, wajib sama-sama memakai **Dense All-Sentence Loss** (misal Causal Meta-Transformer beda arsitektur/skala/seed/format *word-interleaved*, atau *Prefix-LM / Hybrid Mamba-GRU* ber-supervisi padat) agar tidak kalah kelas seperti `EXP-02v2`.
+
+### Audit Fresh-Context `submit-gate-critic` (30 Nov 13:34 WIB) — 5 Blind Spot Kritis Terungkap
+- **Sanity Check Offline (`exp04_causal_meta.csv` & `exp04_val_oof.csv`)**:
+  - `Exact row_id order match sample_submission`: `True` | `T` (`p1_len=6.12`) & `TR` (`p1_len=6.46`) keduanya sehat (tidak ada kolaps RoPE 13-shot).
+  - **BUG NYATA TERDETEKSI (`22.53%` test / `20.65%` OOF)**: Fallback `pred_2 = pred_1 + "a"` terpicu pada **41.83% query 7-kata**, `41.56%` 6-kata, `40.06%` 5-kata, `28.34%` 4-kata, `19.88%` 3-kata, karena `beam_size=4` habis dipakai untuk variasi kata prefiks (`w1..w_{K-1}`) sehingga keempat beam menghasilkan kata terakhir `wK` yang sama persis.
+- **Perbaikan Wajib untuk `EXP-04-TTA` & `EXP-04v2`**:
+  1. Ganti inferensi menjadi **Last-Word-Focused Beam Search (`beam_size=8` + filter eksak `n_words_out == n_words_in` + Support-Order Permutation TTA `M=4..6`)** agar `fallback_rate -> 0%`.
+  2. Sort batch inferensi berdasarkan `len(prompt)` (bukan `len(q_in)`) agar `T` (6-shot) dan `TR` (13-shot) tidak tercampur padding 2x.
+  3. Tambahkan **13-shot** ke distribusi training `EXP-04v2` + acak urutan support `TR` saat inferensi (konsisten dengan training).
