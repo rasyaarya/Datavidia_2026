@@ -1,0 +1,18 @@
+{
+  "id": "syaaaja/datavidia26-task3-exp07-infer",
+  "title": "datavidia26-task3-exp07-infer",
+  "code_file": "script.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "syaaaja/datavidia26-task3-exp07-weights"
+  ],
+  "competition_sources": [
+    "task-3-datavidia-11-0"
+  ],
+  "kernel_sources": []
+}
