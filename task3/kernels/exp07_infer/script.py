@@ -580,9 +580,22 @@ def main():
     amp_dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8) else torch.float16
     print(f"EXP-07 Standalone Infer | weights={weights_path} | data={data_dir} | n_gpus={n_gpus} | AMP={amp_dtype}")
 
+    train_df = pd.read_csv(os.path.join(data_dir, "train.csv"), keep_default_na=False)
     test_df = pd.read_csv(os.path.join(data_dir, "test.csv"), keep_default_na=False)
-    test_items = parse_test_queries(test_df)
-    print(f"Loaded {len(test_items)} test queries across {test_df['task_id'].nunique()} tasks.")
+    sub_sample = pd.read_csv(os.path.join(data_dir, "sample_submission.csv"), keep_default_na=False)
+
+    test_sup = defaultdict(list)
+    for _, r in test_df[test_df["role"] == "support"].iterrows():
+        test_sup[r["task_id"]].append((r["input"], r["output"]))
+    tr_ids = set(test_df.loc[test_df["task_id"].str.startswith("TR"), "task_id"].unique())
+    for _, r in train_df[train_df["task_id"].isin(tr_ids)].iterrows():
+        test_sup[r["task_id"]].append((r["input"], r["output"]))
+    tq_map = {
+        r["row_id"]: (r["row_id"], r["input"], test_sup[r["task_id"]], "")
+        for _, r in test_df[test_df["role"] == "query"].iterrows()
+    }
+    test_items = [tq_map[rid] for rid in sub_sample["row_id"]]
+    print(f"Loaded {len(test_items)} test queries across {test_df['task_id'].nunique()} tasks.", flush=True)
 
     ckpt = torch.load(weights_path, map_location="cpu", weights_only=True)
     cfg = ckpt.get("config", CFG)
