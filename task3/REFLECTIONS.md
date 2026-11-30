@@ -40,3 +40,9 @@
   1. Ganti inferensi menjadi **Last-Word-Focused Beam Search (`beam_size=8` + filter eksak `n_words_out == n_words_in` + Support-Order Permutation TTA `M=4..6`)** agar `fallback_rate -> 0%`.
   2. Sort batch inferensi berdasarkan `len(prompt)` (bukan `len(q_in)`) agar `T` (6-shot) dan `TR` (13-shot) tidak tercampur padding 2x.
   3. Tambahkan **13-shot** ke distribusi training `EXP-04v2` + acak urutan support `TR` saat inferensi (konsisten dengan training).
+
+### EXP-04v2 (30 Nov 20:05 WIB) — Peak `0.71645` & Temuan Kritis Overfitting > Epoch 20
+- **Hasil**: `Test-Weighted CV Acc@2 = 0.71645` (`Unseen T = 0.71160`, `Seen TR = 0.76222`, `1-word = 0.80203`, `Multi-word = 0.68805`, **`Beam@6 Recall = 0.80550`**, `1-word Beam@6 = 0.8998`).
+- **Temuan Kritis**:
+  1. Model memuncak di Epoch 14 lanjutan (total 20 epoch, `loss=0.1822`), lalu **overfit pada 28.600 mesin latih** (`loss` turun ke `0.1125` tetapi `FastVal` turun `0.677 -> 0.636`) karena `dropout=0.0` dan `weight_decay=0.01`.
+  2. **`Beam@6 Recall = 80.55%`** (+9.39% di atas `Acc@2 = 71.16%`) dan **51.1% miss hanya salah 1 huruf** -> bukti bahwa **Ensemble reranking (`EXP-04v2 + EXP-07`)** + **Test-Time Training (TTT)** pada support mesin uji punya potensi lonjakan sangat besar!
