@@ -317,6 +317,20 @@ class MDLMBiEncoder(nn.Module):
         cos, sin = build_rope_cache(max_len, d_model // n_heads, torch.device("cpu"))
         self.register_buffer("cos", cos, persistent=False)
         self.register_buffer("sin", sin, persistent=False)
+        self._init_weights(n_layers)
+
+    def _init_weights(self, n_layers: int):
+        res_std = 0.02 / math.sqrt(2.0 * n_layers)
+        for name, m in self.named_modules():
+            if isinstance(m, nn.Linear):
+                std = res_std if (name.endswith("o_proj") or name.endswith("w2")) else 0.02
+                nn.init.normal_(m.weight, mean=0.0, std=std)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+            elif isinstance(m, nn.Embedding):
+                nn.init.normal_(m.weight, mean=0.0, std=0.02)
+                if m.padding_idx is not None:
+                    m.weight.data[m.padding_idx].zero_()
 
     def forward(self, toks, feats, pad_mask=None):
         x = self.tok_emb(toks) + self.feat_gate * self.feat_mlp(feats)
@@ -525,9 +539,10 @@ def run_gate1_full(model, sample_batch, device, amp_dtype):
         assert "decoder" not in cls_name, f"COMPLIANCE VIOLATION: decoder module found ({name}: {cls_name})"
     print("[GATE 1 PASS] Architecture compliance verified: 100% Pure Encoder-Only (0 decoder modules).", flush=True)
 
-    # 1-batch overfit sanity check (only on GPU or small model)
-    m_copy = copy.deepcopy(model).to(device).train()
+    # 1-batch overfit sanity check (eval mode to disable dropout, GradScaler for fp16)
+    m_copy = copy.deepcopy(model).to(device).eval()
     opt = torch.optim.AdamW(m_copy.parameters(), lr=1e-3)
+    sc = torch.amp.GradScaler("cuda", enabled=(amp_dtype == torch.float16))
     toks, feats, labels, weights, pad_mask = [x.to(device) for x in sample_batch]
     losses = []
     for step in range(120):
@@ -538,11 +553,14 @@ def run_gate1_full(model, sample_batch, device, amp_dtype):
                                        ignore_index=-100, reduction="none")
             w_flat = weights.reshape(-1)
             loss = (loss_tok * w_flat).sum() / w_flat.sum().clamp(min=1.0)
-        loss.backward()
+        sc.scale(loss).backward()
+        sc.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(m_copy.parameters(), 1.0)
-        opt.step()
+        sc.step(opt)
+        sc.update()
         losses.append(loss.item())
     print(f"[GATE 1 OVERFIT] Step 1 loss={losses[0]:.4f} -> Step 120 loss={losses[-1]:.4f}", flush=True)
+    assert losses[0] < 10.0, f"GATE 1 FAILED: initial loss exploded ({losses[0]:.4f})!"
     assert losses[-1] < 0.25, f"GATE 1 FAILED: model failed to overfit 1 batch ({losses[-1]:.4f})!"
     print("[GATE 1 PASS] 1-batch overfit passed! Gradients, RoPE, and FAQ #18 features verified.\n", flush=True)
     del m_copy, opt

@@ -226,6 +226,20 @@ class NARCMLMModel(nn.Module):
         cos, sin = build_rope_cache(max_len, d_model // n_heads, torch.device("cpu"))
         self.register_buffer("cos", cos, persistent=False)
         self.register_buffer("sin", sin, persistent=False)
+        self._init_weights(enc_layers + dec_layers)
+
+    def _init_weights(self, n_layers: int):
+        res_std = 0.02 / math.sqrt(2.0 * n_layers)
+        for name, m in self.named_modules():
+            if isinstance(m, nn.Linear):
+                std = res_std if any(name.endswith(s) for s in ("o_proj", "w2", "sa_o", "ca_o")) else 0.02
+                nn.init.normal_(m.weight, mean=0.0, std=std)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+            elif isinstance(m, nn.Embedding):
+                nn.init.normal_(m.weight, mean=0.0, std=0.02)
+                if m.padding_idx is not None:
+                    m.weight.data[m.padding_idx].zero_()
 
     def encode(self, src_toks, src_feats, src_mask):
         x = self.emb_drop(self.tok_emb(src_toks) + self.feat_gate * self.feat_mlp(src_feats))
@@ -461,8 +475,9 @@ def main():
     if args.pilot:
         run_gate1_audit()
         b0 = [x.to(device) for x in next(iter(train_dl))]
-        mc = copy.deepcopy(model).to(device).train()
+        mc = copy.deepcopy(model).to(device).eval()
         opt0 = torch.optim.AdamW(mc.parameters(), lr=1e-3)
+        sc0 = torch.amp.GradScaler("cuda", enabled=(amp_dtype == torch.float16))
         ls = []
         for _ in range(120):
             opt0.zero_grad(set_to_none=True)
@@ -470,11 +485,14 @@ def main():
                 lg = mc(b0[0], b0[1], b0[2], b0[3], b0[4])
                 lt = F.cross_entropy(lg.reshape(-1, VOCAB_SIZE), b0[5].reshape(-1), ignore_index=-100, reduction="none")
                 l = (lt * b0[6].reshape(-1)).sum() / b0[6].sum().clamp(min=1.0)
-            l.backward()
+            sc0.scale(l).backward()
+            sc0.unscale_(opt0)
             torch.nn.utils.clip_grad_norm_(mc.parameters(), 1.0)
-            opt0.step()
+            sc0.step(opt0)
+            sc0.update()
             ls.append(l.item())
         print(f"[GATE 1 OVERFIT NAR] Step 1={ls[0]:.4f} -> Step 120={ls[-1]:.4f}", flush=True)
+        assert ls[0] < 10.0, f"NAR Gate 1 initial loss exploded ({ls[0]:.4f})"
         assert ls[-1] < 0.25, f"NAR Gate 1 overfit failed ({ls[-1]:.4f})"
         del mc, opt0
         if torch.cuda.is_available():
