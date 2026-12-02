@@ -136,3 +136,21 @@
   5. Kuota submit harian sudah dijadwalkan agar model terbaik tidak mangkrak di disk? **[Y]**
 
 - **Status Persetujuan User (`[HUMAN CHECKPOINT #1]`)**: `[APPROVED]`
+
+---
+
+## 6. Revisi Strategi v2 (1 Des 2026 — Pivot Wajib ke 100% Pure Encoder-Only Pasca Rules Day 2 #11)
+> **Pemicu Revisi**: Pengumuman resmi panitia ([aturanbaru.txt](file:///home/hilal/kuliah/datavidia/task3/aturanbaru.txt) & halaman Rules Kaggle): **larangan total seluruh model ber-decoder** (Decoder-Only, Encoder-Decoder, Seq2Seq, Prefix-LM autoregressive), baik pretrained maupun from-scratch; deadline diperpanjang s.d. **Kamis, 3 Desember 2026, 23:59 WIB** (~51 jam tersisa).
+
+### Arsitektur Legal 100% Pure Encoder-Only (3 Jalur Ortogonal Baru)
+1. **Jalur E1 (`ENC-01`) — Pure Bidirectional Character Encoder (`12L d=512`, RoPE+SwiGLU) + Parallel Position-Wise `[MASK]`-Slot Head (20 Slots) + EDA Feature Embeddings (FAQ #18)**:
+   - **Zero Decoder, Zero Causal Mask, Single Forward Pass**: Support sentences (`w_i <IO> o_i`) + Query sentences (`q_m <IO> [MASK]×20`) diproses penuh secara **bidirectional** oleh 12-layer Transformer Encoder; linear head `nn.Linear(d_model, 27)` langsung mengeluarkan probabilitas karakter (`a..z` + `<EMPTY>`) di setiap posisi `0..19`.
+   - **EDA Features (FAQ #18)**: within-word forward & reverse char position (memudahkan reversal & sufiks), word index, vowel/consonant class, input word length, serta running cumulative char/vowel count mod `2,3,4,5,6` sebelum tiap kata (memudahkan tracking FSM state).
+   - **Multi-Query Packed Bidirectional Training**: mengepak hingga 3–5 query independen per episode berbagi prefix support bidirectional yang sama (~250–400 slot tersupervisi per episode, nol cross-query leakage, 100% cocok dengan distribusi inferensi).
+   - **Exact Top-2 Extraction + `M=8` Support-Order TTA**: mengekstrak Top-16 sequence joint probability dari matriks `(20, 27)` hasil 1 forward pass encoder, lalu agregasi probabilitas lintas 8 permutasi support untuk `pred_1 != pred_2`.
+2. **Jalur E2 (`ENC-02`) — Pure Bidirectional Character Encoder (`12L d=512`) + Alignment-Free CTC Head (`28` Slots, `CTCLoss` + CTC Prefix Beam Search)**:
+   - **Ortogonal secara fundamental vs `ENC-01`**: `CTCLoss` invarian terhadap pergeseran panjang insersi/delesi (`-4..+11` karakter), sangat kuat pada mesin dengan reduplikasi silabel / insersi di tengah kata.
+   - 100% Pure Encoder (1 forward pass menghasilkan `(28, 27)` log-probabilitas -> CTC Prefix Beam Search mengekstrak Top-8 kandidat kata berbeda).
+3. **Jalur E3 (`ENC-03`) — Pretrained Pure Encoder (`google/canine-c` / `DeBERTa-v3`, diizinkan FAQ #5) atau Scaled Deeper `16L` Pure Encoder**:
+   - Diversitas representasi & arsitektur untuk **Pure Encoder Grand Ensemble (`ENC-ENS`)** pada submission final Private LB.
+4. **Deliverable Wajib**: Notebook inferensi mandiri yang memuat checkpoint `.pt` tanpa retrain, 100% reproduksibel (`SEED=42`, byte-exact MD5).

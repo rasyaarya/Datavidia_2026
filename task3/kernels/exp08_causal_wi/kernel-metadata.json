@@ -1,0 +1,17 @@
+{
+  "id": "hilalnich/datavidia26-task3-exp08-causal-wi",
+  "title": "datavidia26-task3-exp08-causal-wi",
+  "code_file": "train_exp08_kaggle.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": [],
+  "competition_sources": [
+    "task-3-datavidia-11-0"
+  ],
+  "kernel_sources": [],
+  "model_sources": []
+}

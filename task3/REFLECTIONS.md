@@ -47,10 +47,15 @@
   1. Model memuncak di Epoch 14 lanjutan (total 20 epoch, `loss=0.1822`), lalu **overfit pada 28.600 mesin latih** (`loss` turun ke `0.1125` tetapi `FastVal` turun `0.677 -> 0.636`) karena `dropout=0.0` dan `weight_decay=0.01`.
   2. **`Beam@6 Recall = 80.55%`** (+9.39% di atas `Acc@2 = 71.16%`) dan **51.1% miss hanya salah 1 huruf** -> bukti bahwa **Ensemble reranking (`EXP-04v2 + EXP-07`)** + **Test-Time Training (TTT)** pada support mesin uji punya potensi lonjakan sangat besar!
 
-### Aturan Keras FAQ Resmi Task 3 (30 Nov 20:27 WIB) — BANNED-LIST PERMANEN
-- **DILARANG KERAS**: Test-Time Training (TTT) — dibatalkan permanen (`EXP-05-TTT` dihapus).
-- **DILARANG KERAS**: Menggunakan baris `support` di `test.csv` sebagai data training.
-- **DILARANG KERAS**: Program pencarian kombinasi operasi simbolik buatan tangan (symbolic search).
-- **DILARANG KERAS**: Data sintetis dalam bentuk apa pun (termasuk *alphabet permutation* atau pembuatan mesin/kalimat baru).
-- **DILARANG KERAS**: Pretrained model dengan decoder (GPT, ByT5, T5, dll.); hanya encoder murni yang diizinkan jika memakai pretrained (seluruh model kita dilatih 100% dari nol -> aman).
-- **DIIZINKAN**: Acak urutan kalimat dalam 1 mesin saat training, memakai potongan/subset kalimat train, pencocokan `task_id` umum untuk 13 baris `TR`, dan training di Google Colab + Google Drive (selama notebook final dapat dijalankan panitia).
+### Aturan Keras FAQ Resmi Task 3 (30 Nov 20:27 WIB) & Revisi Rules Resmi Day 2 (1 Des 20:55 WIB) — BANNED-LIST PERMANEN
+- **DILARANG KERAS (Rules Resmi & `aturanbaru.txt`, Deadline Diperpanjang s.d. Kamis 3 Des 2026 23:59 WIB)**:
+  - **SELURUH MODEL BER-DECODER** — baik pretrained maupun dilatih dari nol: **Decoder-Only (GPT-style)**, **Encoder-Decoder (ByT5/Transformer)**, **Seq2Seq (GRU/LSTM)**, maupun **Prefix-LM autoregressive**. Seluruh eksperimen lama (`EXP-01` s.d. `EXP-09`, termasuk `EXP-04v2`, `EXP-07`, `EXP-08`, `EXP-09`) **DIBATALKAN / TIDAK BOLEH DIPILIH UNTUK PRIVATE LB**.
+  - **Test-Time Training (TTT)** (`EXP-05-TTT` dihapus).
+  - **Menggunakan baris `support` di `test.csv` sebagai data training / update bobot** (hanya boleh sebagai konteks/input saat inferensi).
+  - **Program pencarian kombinasi operasi simbolik buatan tangan / interpreter / simulator / retrieval kNN**.
+  - **Data eksternal & data sintetis** dalam bentuk apa pun (termasuk *alphabet permutation* atau distilasi label aturan tambahan).
+- **DIIZINKAN SECARA EKSPLISIT**:
+  - **Model Pure Encoder-Only tanpa decoder** (baik from-scratch maupun pretrained pure encoder publik seperti `CANINE` / `DeBERTa` / `ModernBERT`), di mana prediksi akhir keluar langsung dari *forward pass* encoder (mis. probabilitas huruf per posisi jawaban).
+  - **Feature Engineering otomatis dari hasil EDA** (FAQ #18: hitungan huruf per kelas mod $p$, posisi karakter/kata, fitur prefiks kumulatif) sebagai input model.
+  - Acak urutan kalimat & pilih subset kalimat dalam 1 mesin, *prefix truncation* di batas kata (FAQ #7, #8, #13), pencocokan umum `task_id` untuk 13 baris `TR` (FAQ #3), dan training di Kaggle / Colab (FAQ #6).
+  - **Deliverable Wajib**: Notebook final yang menyertakan bobot/checkpoint (`.pt`) dan bisa langsung menjalankan inferensi tanpa retrain; maksimal 3 submit/hari; 1 submission terpilih untuk Private LB (70%).

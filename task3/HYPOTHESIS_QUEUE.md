@@ -1,11 +1,15 @@
-# Hypothesis Queue — Datavidia 11.0 Task 3 (Revisi Pasca-FAQ Resmi & LB #1 = 0.75319)
+# Hypothesis Queue — Datavidia 11.0 Task 3 (Pivot Total 100% Pure Encoder-Only Pasca Rules Day 2 #11)
 
-> Seluruh kandidat 100% patuh FAQ Resmi (ZERO TTT, ZERO synthetic data, ZERO symbolic search, ZERO pretrained decoder; 100% trained from scratch on `train.csv`).
+> **Aturan Keras (Rules Resmi Kaggle + `aturanbaru.txt`, Deadline: Kamis 3 Des 2026 23:59 WIB)**:
+> - **100% PURE ENCODER-ONLY (ZERO DECODER, ZERO CAUSAL MASK, ZERO AUTOREGRESSIVE, ZERO SEQ2SEQ)**.
+> - **ZERO TTT, ZERO synthetic data, ZERO external data, ZERO symbolic/kNN**.
+> - **DIIZINKAN**: Pure Encoder from-scratch & pretrained pure encoder publik (FAQ #5), EDA Feature Engineering otomatis (FAQ #18), acak urutan/subset kalimat & prefix truncation (FAQ #7, #8, #13).
 
-| Priority | Exp ID | Platform | Hipotesis | Expected Impact | Status |
+| Priority | Exp ID | Platform | Hipotesis (100% Pure Encoder-Only) | Expected Impact | Status |
 |---:|---|---|---|---|---|
-| 1 | `EXP-07` | Kaggle GPU (sisa ~4-5j setelah selesai) | **Word-Interleaved 12L `d=512` (~39M)**, 1-token `wi->oi` alignment, dedicated `beam=8` + 6x TTA | Sangat Tinggi (target CV `0.80–0.88+`) | **RUNNING (~23:00 WIB)** |
-| 2 | `EXP-08` | **Google Colab GPU** | **Anti-Local-Optimum Word-Interleaved 12L `d=512`** (`dropout=0.10`, `wd=0.05`, EMA, Stochastic Support-Count Curriculum 4..12-shot) | Sangat Tinggi (pecah ceiling overfit ep-20) | **Ready (`task3/colab/train_exp08_colab.py`)** |
-| 3 | `EXP-09` | **Google Colab GPU** | **Prefix-LM Word-Interleaved** (*Bidirectional Self-Attention* penuh antar seluruh 6–13 kalimat support + Causal Query) — ortogonal secara fundamental terhadap Causal murni! | Tinggi (sintesis aturan order-invariant + ensemble) | Queued |
-| 4 | `EXP-10` | CPU / Colab GPU | **Orthogonal Ensemble Probability Reranking** (`EXP-04v2` Sentence-Level + `EXP-07` + `EXP-08` + `EXP-09` + Multi-Perm TTA) untuk memaksimalkan `Accuracy@2` | Tinggi (+3%–6% di atas single model terbaik) | Queued |
-| — | ~~`EXP-05-TTT`~~ | — | ~~Test-Time Training~~ | — | **BANNED (FAQ Resmi)** |
+| 1 | `ENC-01` | **Kaggle GPU #1 (`hilalnich`)** | **Pure Bidirectional Character Encoder (12L `d=512`, RoPE+SwiGLU, ~39M) + Parallel Position-Wise `[MASK]`-Slot Head (20 slots) + EDA Prefix/Mod-p/RevPos Features (FAQ #18) + Multi-Query Pack + EMA** — 1 forward pass langsung keluar distribusi huruf per posisi + exact Top-2 joint posterior & 8x Support-Order TTA | **TW-CV = `0.54248`** (`Unseen T = 0.53780`, `Seen TR = 0.58667`, `0.00% fb`, `MD5 94e80974...`) | **DONE (`hilalnich/datavidia26-task3-enc01-bienc-mlm`)** |
+| 2 | `ENC-02` | **Kaggle GPU #2 (`hilalnich`)** | **Pure Bidirectional Character Encoder (12L `d=512`, RoPE+SwiGLU, ~39M) + Alignment-Free CTC Head (28 slots, `CTCLoss` + CTC Prefix Beam Search) + EDA Features + EMA** | **TW-CV = `0.57812`** (`Unseen T = 0.57580`, `Top-8 = 0.7442`, `+3.56%` vs `ENC-01`; `ENC-ENS-01 = 0.59340`) | **DONE (`hilalnich/datavidia26-task3-enc02-bienc-ctc`)** |
+| 3 | `ENC-03` | **Kaggle GPU #1 (`hilalnich`)** | **Rich-EDA Target-Focused Pure Bidirectional Encoder (`12L d=512`, FAQ #18 Full Per-Letter Mod-p + Prev Boundary + Support Fwd/Rev/Mirror Shift + Direct Aligned/Mirror Query Slots)** — dirancang khusus dari Error Forensics `ENC-01` untuk menutup gap `-16.1%` multi-word & menyelesaikan full 48ep cosine decay + `M=12` TTA | Sangat Tinggi (target lompatan besar ke `0.70–0.85+` CV) | **RUNNING (`hilalnich/datavidia26-task3-enc03-richeda-bienc`)** |
+| 4 | `ENC-04` | **Google Colab / Akun Kaggle Tim Lain** | **Rich-EDA Target-Focused Pure CTC Encoder (`12L d=512`, 28-Slot Alignment-Free CTC + 341-d FAQ #18 Per-Letter Mod-p & Support Shifts + 10 Target Queries/ep + Full 48ep Cosine + M=12 TTA)** — `hilalnich` sudah mencapai batas kuota 30j/minggu; skrip sudah lolos unit test & siap jalan langsung! | Sangat Tinggi (kandidat terkuat solo & pasangan ensemble `ENC-03`) | **READY (`task3/kernels/enc04_richeda_ctc/train_enc04.py`)** |
+| 5 | `ENC-ENS` | CPU / Kaggle | **Pure Encoder Grand Ensemble Probability Reranking** (`ENC-01 + ENC-02 + ENC-03` + `ENC-04`) + Notebook Inferensi Mandiri ber-checkpoint `.pt` untuk Private LB | Tinggi (Final Private LB Champion) | Queued (`ENC-ENS-01 = 0.59340` sudah siap) |
+| — | ~~`EXP-01..09`~~ | — | ~~Seluruh model ber-decoder (Enc-Dec / Causal / Seq2Seq / Prefix-LM)~~ | — | **BANNED (Rules #11)** |
