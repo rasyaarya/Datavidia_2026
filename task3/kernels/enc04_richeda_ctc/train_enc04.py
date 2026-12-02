@@ -920,7 +920,14 @@ def main():
             scheduler.load_state_dict(ck["sched"])
         start_epoch = int(ck["epoch"]) + 1
         best_score = float(ck.get("best_score", -1.0))
-        print(f"Auto-resumed ENC-04 from epoch {ck['epoch']} (best={best_score:.5f})!", flush=True)
+        print(f"Auto-resumed ENC-04 from {last_ckpt} epoch {ck['epoch']} (best={best_score:.5f})!", flush=True)
+    elif os.path.exists(best_ckpt):
+        st = torch.load(best_ckpt, map_location="cpu", weights_only=False)
+        base_model.load_state_dict(st)
+        ema.shadow = {k: v.detach().clone() for k, v in base_model.state_dict().items()}
+        start_epoch = 7
+        best_score = 0.39055
+        print(f"Warm-started ENC-04 from {best_ckpt} (skipping Ep 1..6 -> starting Ep 7, best={best_score:.5f})!", flush=True)
     val_unseen_fast = val_unseen[:600]
     val_seen_fast = val_seen[:200]
 
@@ -958,6 +965,8 @@ def main():
                 optimizer.zero_grad(set_to_none=True)
                 scheduler.step()
                 ema.update(base_model)
+            if step_i % 500 == 0:
+                print(f"  [Ep {epoch:02d} step {step_i}/{len(train_dl)}] loss={loss_sum/n_steps:.4f} | elap={time.time()-ep_t0:.0f}s", flush=True)
 
         elapsed_min = (time.time() - t0) / 60.0
         print(f"[Epoch {epoch:02d}/{CFG['max_epochs']}] ctc_loss={loss_sum/max(1,n_steps):.4f} | "
