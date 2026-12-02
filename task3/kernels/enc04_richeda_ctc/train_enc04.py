@@ -136,9 +136,11 @@ def get_last_vowel_idx(w: str) -> int:
 
 def find_data_dir():
     for c in [
+        "/content/data",
         "/kaggle/input/task-3-datavidia-11-0",
         "/kaggle/input/competitions/task-3-datavidia-11-0",
         "/home/hilal/kuliah/datavidia/task3/data",
+        "./data",
     ]:
         if os.path.exists(os.path.join(c, "train.csv")):
             return c
@@ -906,10 +908,23 @@ def main():
     best_score = -1.0
     best_ckpt = "enc04_best.pt"
     last_ckpt = "enc04_last.pt"
+    start_epoch = 1
+    if os.path.exists(last_ckpt):
+        ck = torch.load(last_ckpt, map_location="cpu", weights_only=False)
+        base_model.load_state_dict(ck["model"])
+        if "ema" in ck:
+            ema.shadow = {k: v.to(next(base_model.parameters()).device) for k, v in ck["ema"].items()}
+        if "opt" in ck:
+            optimizer.load_state_dict(ck["opt"])
+        if "sched" in ck:
+            scheduler.load_state_dict(ck["sched"])
+        start_epoch = int(ck["epoch"]) + 1
+        best_score = float(ck.get("best_score", -1.0))
+        print(f"Auto-resumed ENC-04 from epoch {ck['epoch']} (best={best_score:.5f})!", flush=True)
     val_unseen_fast = val_unseen[:600]
     val_seen_fast = val_seen[:200]
 
-    for epoch in range(1, CFG["max_epochs"] + 1):
+    for epoch in range(start_epoch, CFG["max_epochs"] + 1):
         ep_t0 = time.time()
         model.train()
         loss_sum, n_steps = 0.0, 0
@@ -965,6 +980,8 @@ def main():
                 "epoch": epoch,
                 "model": base_model.state_dict(),
                 "ema": ema.shadow,
+                "opt": optimizer.state_dict(),
+                "sched": scheduler.state_dict(),
                 "best_score": best_score,
             }, last_ckpt)
 
