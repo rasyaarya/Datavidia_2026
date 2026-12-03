@@ -31,6 +31,10 @@ if SCRIPT_DIR not in sys.path:
 import train_enc04 as m4
 
 
+def stable_int_seed(s: str) -> int:
+    return int(hashlib.md5(s.encode("utf-8")).hexdigest()[:8], 16)
+
+
 @torch.no_grad()
 def run_tta_worker_safe(
     model, items, n_tta=12, batch_size=16, beam_size=16, amp_dtype=torch.float16, device="cuda:0", tag="infer"
@@ -40,7 +44,7 @@ def run_tta_worker_safe(
     tasks = []
     for rid, q_inp, sup_list, _ in items:
         n_sup = len(sup_list)
-        rng = np.random.default_rng(m4.stable_int_seed(f"enc04_tta_{rid}"))
+        rng = np.random.default_rng(stable_int_seed(f"enc04_tta_{rid}"))
         for p_i in range(n_tta):
             order = list(range(n_sup)) if p_i == 0 else rng.permutation(n_sup).tolist()
             perm_sup = [sup_list[j] for j in order]
