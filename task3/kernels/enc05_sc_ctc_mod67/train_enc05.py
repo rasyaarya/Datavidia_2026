@@ -50,15 +50,16 @@ CFG = {
     "max_seq_len": 1920,
     "batch_size": 16,       # 8/GPU on 2x T4 (or 8 on 1 GPU)
     "grad_accum": 4,        # effective batch = 64
-    "lr": 6.5e-4,
+    "lr": 3.0e-4,           # Warm-start LR from ENC-04 Ep21 -> cosine anneals to 1.5e-5!
     "min_lr": 1.5e-5,
     "weight_decay": 0.08,
-    "ema_decay": 0.999,
-    "warmup_epochs": 2,
-    "max_epochs": 48,       # Properly anneals LR down to 1.5e-5 within ~10h Kaggle budget
-    "max_train_minutes": 600.0,
-    "n_tta": 12,            # Fast single-pass M=12 Support-Order TTA (~15m total!)
-    "eval_every": 3,
+    "ema_decay": 0.996,     # Faster EMA catch-up for 13-epoch warm-start run
+    "warmup_epochs": 1,
+    "max_epochs": 13,       # ~7.5h on 1x T4 (11:35 -> 19:05 WIB) + full cosine cooldown!
+    "max_train_minutes": 450.0,
+    "n_tta": 12,            # Test M=12 TTA (~18m)
+    "oof_tta": 8,           # OOF M=8 TTA (~25m)
+    "eval_every": 2,
     "num_workers": 2,
 }
 
@@ -752,25 +753,28 @@ def run_rich_ctc_tta_worker(model, items, n_tta=12, batch_size=32, amp_dtype=tor
 
         for i, (rid, p_i, _, _, _, _, _, last_abs) in enumerate(chunk):
             slot_lp = F.log_softmax(logits[i, last_abs:last_abs + N_SLOTS].float(), dim=-1).cpu().numpy()
-            per_rid_perms[rid][p_i] = ctc_prefix_beam_search(slot_lp, beam_size=12, top_sym=8)
+            per_rid_perms[rid][p_i] = ctc_prefix_beam_search(slot_lp, beam_size=16, top_sym=8)
 
     return per_rid_perms
 
-def aggregate_tta(per_rid_perms, items):
+def aggregate_tta(per_rid_perms, items, top_k=16):
     rows = []
     hit1 = hit2 = total = fb_cnt = 0
     for rid, _, _, tgt in items:
+        perms = per_rid_perms[rid]
+        n_valid = 0
         prob_sum = defaultdict(float)
-        for b_list in per_rid_perms[rid]:
+        for b_list in perms:
             if not b_list: continue
+            n_valid += 1
             w_lps = defaultdict(list)
             for w, lp in b_list: w_lps[w].append(lp)
-            agg_w = [(w, max(lps) + math.log(sum(math.exp(x - max(lps)) for x in lps))) for w, lps in w_lps.items()]
-            m_all = max(s for _, s in agg_w)
-            exps = [(w, math.exp(s - m_all)) for w, s in agg_w]
-            z = sum(e for _, e in exps)
-            for w, e in exps: prob_sum[w] += e / z
-        ranked = sorted(prob_sum.items(), key=lambda x: -x[1])
+            for w, lps in w_lps.items():
+                mx = max(lps)
+                lp_tot = mx + math.log(sum(math.exp(x - mx) for x in lps))
+                prob_sum[w] += math.exp(min(0.0, lp_tot))
+        denom = float(max(1, n_valid))
+        ranked = sorted(((w, p / denom) for w, p in prob_sum.items()), key=lambda x: -x[1])
         if not ranked:
             ranked = [("a", 0.5), ("e", 0.1)]; fb_cnt += 1
         elif len(ranked) == 1:
@@ -782,7 +786,7 @@ def aggregate_tta(per_rid_perms, items):
             total += 1
             if p1 == tgt: hit1 += 1
             if p1 == tgt or p2 == tgt: hit2 += 1
-        cands = [[w, round(math.log(max(p, 1e-9)), 4)] for w, p in ranked[:8]]
+        cands = [[w, round(math.log(max(p, 1e-12)), 5)] for w, p in ranked[:top_k]]
         rows.append({"row_id": rid, "pred_1": p1, "pred_2": p2, "cands": json.dumps(cands)})
     return pd.DataFrame(rows), hit1 / max(1, total), hit2 / max(1, total), fb_cnt / max(1, len(items))
 
@@ -921,6 +925,7 @@ def main():
     best_score = -1.0
     best_ckpt = "enc05_best.pt"
     last_ckpt = "enc05_last.pt"
+    enc04_init_ckpt = "enc04_best.pt"
     start_epoch = 1
     if os.path.exists(last_ckpt):
         ck = torch.load(last_ckpt, map_location="cpu", weights_only=False)
@@ -938,9 +943,31 @@ def main():
         st = torch.load(best_ckpt, map_location="cpu", weights_only=False)
         base_model.load_state_dict(st)
         ema.shadow = {k: v.detach().clone() for k, v in base_model.state_dict().items()}
-        start_epoch = 7
-        best_score = 0.39055
-        print(f"Warm-started ENC-05 SC-CTC+mod67 from {best_ckpt} (skipping Ep 1..6 -> starting Ep 7, best={best_score:.5f})!", flush=True)
+        print(f"Resumed ENC-05 SC-CTC+mod67 weights from {best_ckpt}!", flush=True)
+    elif os.path.exists(enc04_init_ckpt):
+        # Zero-Init ControlNet-style exact transfer from ENC-04 (341-d) -> ENC-05 (437-d + InterCTC)
+        st04 = torch.load(enc04_init_ckpt, map_location="cpu", weights_only=False)
+        if isinstance(st04, dict) and "model" in st04:
+            st04 = st04.get("ema", st04["model"])
+        st05 = base_model.state_dict()
+        loaded = 0
+        for k, v in st04.items():
+            if k in st05 and st05[k].shape == v.shape:
+                st05[k] = v.to(st05[k].dtype)
+                loaded += 1
+        # Exact column-aligned copy for cont_proj.0.weight: [d_model, 341] -> [d_model, 437]
+        old_w = st04["cont_proj.0.weight"].to(st05["cont_proj.0.weight"].dtype)
+        new_w = torch.zeros_like(st05["cont_proj.0.weight"])
+        for c_k in range(N_COUNTERS):
+            new_w[:, 14 * c_k : 14 * c_k + 10] = old_w[:, 10 * c_k : 10 * c_k + 10]
+        new_w[:, 336:437] = old_w[:, 240:341]
+        st05["cont_proj.0.weight"] = new_w
+        # Zero-init Self-Conditioned InterCTC residual projection -> mathematically identical to ENC-04 at step 0!
+        st05["sc_proj.weight"] = torch.zeros_like(st05["sc_proj.weight"])
+        base_model.load_state_dict(st05)
+        ema.shadow = {k: v.detach().clone().to(next(base_model.parameters()).device) for k, v in base_model.state_dict().items()}
+        torch.save(base_model.state_dict(), best_ckpt)
+        print(f"ZERO-INIT WARM-STARTED ENC-05 from {enc04_init_ckpt} ({loaded} exact tensors + 341->437 aligned cont_proj + zero sc_proj)!", flush=True)
     val_unseen_fast = val_unseen[:600]
     val_seen_fast = val_seen[:200]
 
@@ -1017,7 +1044,7 @@ def main():
     del model, base_model, ema_eval_model, optimizer, scheduler, ema
     torch.cuda.empty_cache()
 
-    state = torch.load(best_ckpt, map_location="cpu")
+    state = torch.load(best_ckpt, map_location="cpu", weights_only=False)
     eval_models = []
     for g in range(min(2, n_gpus)):
         m = RichEDAPureCTCEncoder(
@@ -1029,11 +1056,21 @@ def main():
         m.to(f"cuda:{g}").eval()
         eval_models.append(m)
 
-    print(f"Running FULL OOF Rich-EDA Pure CTC Encoder ENC-05 SC-CTC+mod67 (M={CFG['n_tta']} TTA, Single-Pass)...", flush=True)
-    oof_raw_u = parallel_tta_eval(eval_models, val_unseen, n_tta=CFG["n_tta"], batch_size=32, amp_dtype=amp_dtype)
-    oof_raw_s = parallel_tta_eval(eval_models, val_seen, n_tta=CFG["n_tta"], batch_size=24, amp_dtype=amp_dtype)
-    df_u, u1, u2, fbu = aggregate_tta(oof_raw_u, val_unseen)
-    df_s, s1, s2, fbs = aggregate_tta(oof_raw_s, val_seen)
+    print(f"[PRIORITY 1] Running FULL Test ENC-05 SC-CTC+mod67 FIRST (M={CFG['n_tta']} TTA, bs=16, Top-16)...", flush=True)
+    test_raw = parallel_tta_eval(eval_models, test_items, n_tta=CFG["n_tta"], batch_size=16, amp_dtype=amp_dtype)
+    test_df_out, _, _, fbt = aggregate_tta(test_raw, test_items, top_k=16)
+    test_df_out.to_csv("enc05_test_beams.csv", index=False)
+    sub = test_df_out[["row_id", "pred_1", "pred_2"]].copy()
+    sub.to_csv("enc05_test_sub.csv", index=False)
+    md5 = hashlib.md5(open("enc05_test_sub.csv", "rb").read()).hexdigest()
+    print(f"Saved enc05_test_sub.csv | rows={len(sub)} | distinct={100*(sub.pred_1!=sub.pred_2).mean():.2f}% | "
+          f"fallback={100*fbt:.2f}% | MD5={md5}", flush=True)
+
+    print(f"[PRIORITY 2] Running FULL OOF ENC-05 SC-CTC+mod67 (M={CFG['oof_tta']} TTA, bs=16, Top-16)...", flush=True)
+    oof_raw_u = parallel_tta_eval(eval_models, val_unseen, n_tta=CFG["oof_tta"], batch_size=16, amp_dtype=amp_dtype)
+    oof_raw_s = parallel_tta_eval(eval_models, val_seen, n_tta=CFG["oof_tta"], batch_size=16, amp_dtype=amp_dtype)
+    df_u, u1, u2, fbu = aggregate_tta(oof_raw_u, val_unseen, top_k=16)
+    df_s, s1, s2, fbs = aggregate_tta(oof_raw_s, val_seen, top_k=16)
     tw2 = W_UNSEEN_T * u2 + W_SEEN_TR * s2
     tw1 = W_UNSEEN_T * u1 + W_SEEN_TR * s1
     pd.concat([df_u, df_s], ignore_index=True).to_csv("enc05_val_oof.csv", index=False)
@@ -1042,16 +1079,6 @@ def main():
     print(f"Test-Weighted CV Acc@2 : {tw2:.5f} (Acc@1: {tw1:.5f})", flush=True)
     print(f"Unseen T (10,000) Acc@2: {u2:.5f} (Acc@1: {u1:.5f}, fb={100*fbu:.2f}%)", flush=True)
     print(f"Seen TR  (   900) Acc@2: {s2:.5f} (Acc@1: {s1:.5f}, fb={100*fbs:.2f}%)", flush=True)
-
-    print(f"Running FULL Test Rich-EDA Pure CTC Encoder ENC-05 SC-CTC+mod67 (M={CFG['n_tta']} TTA, Single-Pass)...", flush=True)
-    test_raw = parallel_tta_eval(eval_models, test_items, n_tta=CFG["n_tta"], batch_size=32, amp_dtype=amp_dtype)
-    test_df_out, _, _, fbt = aggregate_tta(test_raw, test_items)
-    test_df_out.to_csv("enc05_test_beams.csv", index=False)
-    sub = test_df_out[["row_id", "pred_1", "pred_2"]].copy()
-    sub.to_csv("enc05_test_sub.csv", index=False)
-    md5 = hashlib.md5(open("enc05_test_sub.csv", "rb").read()).hexdigest()
-    print(f"Saved enc05_test_sub.csv | rows={len(sub)} | distinct={100*(sub.pred_1!=sub.pred_2).mean():.2f}% | "
-          f"fallback={100*fbt:.2f}% | MD5={md5}", flush=True)
     print(f"Total runtime: {(time.time()-t0)/60.0:.2f}m", flush=True)
 
 if __name__ == "__main__":
