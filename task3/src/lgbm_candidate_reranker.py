@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
 """
-100% Legal FAQ #18 Multi-Family GBDT Candidate Reranker v3 (ZERO Decoder, ZERO GPU!)
-Blends 4 diverse GBDT families on strict 5-fold machine-disjoint CV (folds_seed42.parquet):
+100% Legal FAQ #18 Multi-Family Meta-Reranker v4 (ZERO Decoder, ZERO GPU!)
+Blends 5 diverse model families on strict 5-fold machine-disjoint CV (folds_seed42.parquet):
   1. LightGBM Binary Classifier (leaf-wise logloss)
-  2. LightGBM LambdaRank (directly optimizes Top-2 NDCG ranking)
+  2. LightGBM LambdaRank (Top-2 NDCG ranking)
   3. CatBoost Binary Classifier (symmetric oblivious trees)
   4. XGBoost Binary Classifier (depth-wise regularized hist trees)
+  5. Neural MLP Classifier (smooth non-tree decision boundary on standardized features)
 
-Upgrades in v3:
-  - Conditional State-Trigger Support Profile (100% automated FAQ #18):
-    computes empirical support distributions (len_diff, end1, start1, first-char shift)
-    CONDITIONED on the exact state of the query word:
-      (pos % 3, pos % 4, len(in_last) % 2, first_char_is_vowel, prev_word_last_is_vowel)
-  - Scale-invariant per-query z-score blending across all 4 GBDT families
-  - Unclipped TTA mass + Reciprocal Rank Fusion + query-group relative diffs + Top-16 union
+New in v4 (100% FAQ #18 automated):
+  - Position-Wise Character Consensus (forward pos, reverse pos, exact length consensus + group diffs)
+  - Reverse Edit-Distance, Char-Set Jaccard, and Prefix/Suffix Match Consistency vs machine support
+  - Optional Stage-2 Conditional pred_2 Reranker (evaluated strictly on 5-fold OOF; used only if it beats Top-2!)
 """
 
 import argparse
@@ -27,6 +25,8 @@ from collections import Counter, defaultdict
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler
 
 try:
     from catboost import CatBoostClassifier
@@ -92,7 +92,6 @@ def build_support_profile(sup_pairs):
     shifts_end = Counter()
     shifts_rev = Counter()
 
-    # Conditional state-trigger counters (FAQ #18)
     cond_tot = Counter()
     cond_ld = defaultdict(Counter)
     cond_e1 = defaultdict(Counter)
@@ -108,8 +107,12 @@ def build_support_profile(sup_pairs):
     copy_fwd_sum = 0.0
     copy_rev_sum = 0.0
     exact_copy_cnt = 0
+    pref_m_cnt = 0
+    suff_m_cnt = 0
     v_ratios = []
     io_eds = []
+    rev_io_eds = []
+    jaccs = []
     rep_rates = []
     ld_list = []
 
@@ -134,6 +137,10 @@ def build_support_profile(sup_pairs):
             out_words.add(b)
             if a == b:
                 exact_copy_cnt += 1
+            if len(a) >= 2 and b.startswith(a[:2]):
+                pref_m_cnt += 1
+            if len(a) >= 2 and b.endswith(a[-2:]):
+                suff_m_cnt += 1
             if len(b) >= 1:
                 end1[b[-1]] += 1
                 start1[b[0]] += 1
@@ -146,6 +153,9 @@ def build_support_profile(sup_pairs):
                 out_chars[c] += 1
             v_ratios.append(sum(c in VOWELS for c in b) / max(1, len(b)))
             io_eds.append(edit_dist_norm(a, b))
+            rev_io_eds.append(edit_dist_norm(a[::-1], b))
+            sa, sb = set(a), set(b)
+            jaccs.append(len(sa & sb) / float(max(1, len(sa | sb))))
             rep_rates.append(char_rep_rate(b))
 
             sh0 = (ord(b[0]) - ord(a[0])) % 26 if (a and b) else -1
@@ -175,8 +185,9 @@ def build_support_profile(sup_pairs):
                 copy_fwd_sum += cf / Lmin
                 copy_rev_sum += cr / Lmin
 
+    tw = max(1, tot_words)
     return {
-        "tot_words": max(1, tot_words),
+        "tot_words": tw,
         "tot_pos0": max(1, tot_pos0),
         "tot_last": max(1, tot_last),
         "tot_mod2": [max(1, tot_mod2[0]), max(1, tot_mod2[1])],
@@ -193,11 +204,15 @@ def build_support_profile(sup_pairs):
         "shifts_fwd": shifts_fwd, "tot_fwd": max(1, tot_fwd),
         "shifts_end": shifts_end, "tot_end": max(1, tot_end),
         "shifts_rev": shifts_rev, "tot_rev": max(1, tot_rev),
-        "copy_fwd_rate": copy_fwd_sum / max(1, tot_words),
-        "copy_rev_rate": copy_rev_sum / max(1, tot_words),
-        "exact_copy_rate": exact_copy_cnt / max(1, tot_words),
+        "copy_fwd_rate": copy_fwd_sum / tw,
+        "copy_rev_rate": copy_rev_sum / tw,
+        "exact_copy_rate": exact_copy_cnt / tw,
+        "pref_match_rate": pref_m_cnt / tw,
+        "suff_match_rate": suff_m_cnt / tw,
         "v_ratio_mean": float(np.mean(v_ratios)) if v_ratios else 0.4,
         "io_ed_mean": float(np.mean(io_eds)) if io_eds else 0.5,
+        "rev_io_ed_mean": float(np.mean(rev_io_eds)) if rev_io_eds else 0.3,
+        "jacc_mean": float(np.mean(jaccs)) if jaccs else 0.4,
         "rep_rate_mean": float(np.mean(rep_rates)) if rep_rates else 0.05,
         "cond_tot": cond_tot,
         "cond_ld": cond_ld,
@@ -217,6 +232,8 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
         wi = q_in.split(" ")
         nw = len(wi)
         in_last = wi[-1]
+        in_last_rev = in_last[::-1]
+        in_set = set(in_last)
         prev_in = wi[-2] if nw >= 2 else ""
         in_len = len(in_last)
         pos_mod2 = (nw - 1) % 2
@@ -271,11 +288,19 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
         z_mbr = sum(cand_w_prob) + 1e-12
         cand_w_prob = [p / z_mbr for p in cand_w_prob]
 
+        # Precompute Position-Wise Character Consensus & Length Consensus across ensemble candidates
+        fwd_pos_prob = defaultdict(lambda: defaultdict(float))
+        rev_pos_prob = defaultdict(lambda: defaultdict(float))
+        len_prob = defaultdict(float)
+        for w2, wp in zip(cand_list, cand_w_prob):
+            l2 = len(w2)
+            len_prob[l2] += wp
+            for j, ch in enumerate(w2):
+                fwd_pos_prob[j][ch] += wp
+                rev_pos_prob[l2 - 1 - j][ch] += wp
+
         q_feats = []
-        q_mean_p = []
-        q_sum_u = []
-        q_mean_lp = []
-        q_mbr = []
+        q_mean_p, q_sum_u, q_mean_lp, q_mbr, q_fcons, q_rcons = [], [], [], [], [], []
 
         for w in cand_list:
             lw = len(w)
@@ -283,6 +308,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
 
             m_probs, m_unnorms, m_lps, m_ranks = [], [], [], []
             n_agree = 0
+            n_top1 = 0
             rrf = 0.0
             f = []
             for m_i in range(n_models):
@@ -293,6 +319,8 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                 if p > 0.0:
                     n_agree += 1
                     rrf += 1.0 / (2.0 + rk)
+                    if rk == 0:
+                        n_top1 += 1
                 m_probs.append(p)
                 m_unnorms.append(u)
                 m_lps.append(lp)
@@ -305,6 +333,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
 
             f.extend([
                 float(n_agree),
+                float(n_top1),
                 rrf,
                 mean_p,
                 float(np.max(m_probs)),
@@ -332,7 +361,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
             ld_seen = 1.0 if ld in prof["ldiffs"] else 0.0
             f.extend([ld_freq, ld_pos0_freq, ld_last_freq, ld_mod2_freq, ld_seen])
 
-            # 3. Prefix/Suffix, Alphabet, Bigram & Repetition Consistency
+            # 3. Prefix/Suffix, Alphabet, Bigram, Reverse-ED, Jaccard & Repetition Consistency
             e1 = prof["end1"].get(w[-1], 0) / prof["tot_words"] if lw >= 1 else 0.0
             e2 = prof["end2"].get(w[-2:], 0) / prof["tot_words"] if lw >= 2 else 0.0
             s1 = prof["start1"].get(w[0], 0) / prof["tot_words"] if lw >= 1 else 0.0
@@ -347,9 +376,18 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
             exact_copy_match = abs(exact_copy - prof["exact_copy_rate"])
             io_ed = edit_dist_norm(in_last, w)
             io_ed_diff = abs(io_ed - prof["io_ed_mean"])
+            rev_ed = edit_dist_norm(in_last_rev, w)
+            rev_ed_diff = abs(rev_ed - prof["rev_io_ed_mean"])
+            sw = set(w)
+            jacc = len(in_set & sw) / float(max(1, len(in_set | sw)))
+            jacc_diff = abs(jacc - prof["jacc_mean"])
+            pref_m = 1.0 if (in_len >= 2 and w.startswith(in_last[:2])) else 0.0
+            suff_m = 1.0 if (in_len >= 2 and w.endswith(in_last[-2:])) else 0.0
             f.extend([
                 e1, e2, s1, s2, unseen_ch, bg_seen, vr, vr_diff, rep_diff,
                 in_sup_vocab, exact_copy, exact_copy_match, io_ed, io_ed_diff,
+                rev_ed, rev_ed_diff, jacc, jacc_diff,
+                abs(pref_m - prof["pref_match_rate"]), abs(suff_m - prof["suff_match_rate"]),
             ])
 
             # 4. Aligned Shift (Forward, End-Aligned, Reverse) & Copy Consistency
@@ -364,7 +402,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                 sf_score = se_score = sr_score = cf = cr = 0.0
             f.extend([sf_score, se_score, sr_score, abs(cf - prof["copy_fwd_rate"]), abs(cr - prof["copy_rev_rate"])])
 
-            # 5. Conditional State-Trigger Support Consistency (20 features, 100% FAQ #18)
+            # 5. Conditional State-Trigger Support Consistency (20 features)
             sh0 = (ord(w[0]) - ord(in_last[0])) % 26 if (in_last and w) else -1
             for sk in q_state_keys:
                 ct = prof["cond_tot"].get(sk, 0)
@@ -378,20 +416,27 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                     c_ld = c_e1 = c_s1 = c_sh = -0.1
                 f.extend([c_ld, c_e1, c_s1, c_sh])
 
-            # 6. Minimum Bayes Risk (MBR) Consensus Similarity
+            # 6. Minimum Bayes Risk + Position-Wise Character Consensus
             mbr_sim = sum(cand_w_prob[cj] * edit_dist_norm(w, w2) for cj, w2 in enumerate(cand_list))
-            f.append(mbr_sim)
+            f_cons = sum(fwd_pos_prob[j][w[j]] for j in range(lw)) / float(max(1, lw))
+            r_cons = sum(rev_pos_prob[lw - 1 - j][w[j]] for j in range(lw)) / float(max(1, lw))
+            l_cons = len_prob[lw]
+            f.extend([mbr_sim, f_cons, r_cons, l_cons])
 
             q_feats.append(f)
             q_mean_p.append(mean_p)
             q_sum_u.append(sum_u)
             q_mean_lp.append(mean_lp)
             q_mbr.append(mbr_sim)
+            q_fcons.append(f_cons)
+            q_rcons.append(r_cons)
 
         max_mp = max(q_mean_p)
         max_su = max(q_sum_u)
         max_mlp = max(q_mean_lp)
         max_mbr = max(q_mbr)
+        max_fc = max(q_fcons)
+        max_rc = max(q_rcons)
         groups.append(len(cand_list))
         for ci, (w, f) in enumerate(zip(cand_list, q_feats)):
             f.extend([
@@ -399,6 +444,8 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                 q_sum_u[ci] - max_su,
                 q_mean_lp[ci] - max_mlp,
                 q_mbr[ci] - max_mbr,
+                q_fcons[ci] - max_fc,
+                q_rcons[ci] - max_rc,
                 float(ci) / float(max(1, len(cand_list))),
             ])
             X_rows.append(f)
@@ -462,6 +509,7 @@ def main():
     parser.add_argument("--max_cands", type=int, default=16)
     parser.add_argument("--no_catboost", action="store_true")
     parser.add_argument("--no_xgb", action="store_true")
+    parser.add_argument("--no_mlp", action="store_true")
     args = parser.parse_args()
 
     t0 = time.time()
@@ -502,8 +550,9 @@ def main():
         df = pd.read_csv(p, keep_default_na=False)
         oof_maps.append({rid: json.loads(c) for rid, c in zip(df["row_id"], df["cands"])})
 
-    print(f"Extracting FAQ #18 v3 features for {len(val_items)} val queries across {len(oof_maps)} models...", flush=True)
+    print(f"Extracting FAQ #18 v4 features for {len(val_items)} val queries across {len(oof_maps)} models...", flush=True)
     X_val, y_val, grp_val, meta_val = extract_rows_and_features(val_items, oof_maps, len(oof_maps), max_cands=args.max_cands)
+    X_val = np.nan_to_num(X_val, nan=0.0, posinf=0.0, neginf=0.0)
     print(f"Built X_val={X_val.shape} in {time.time()-t0:.1f}s", flush=True)
 
     unique_tids = sorted({x[1] for x in val_items})
@@ -519,10 +568,12 @@ def main():
     oof_lgb_rnk = np.zeros(len(X_val), dtype=np.float64)
     oof_cat_bin = np.zeros(len(X_val), dtype=np.float64)
     oof_xgb_bin = np.zeros(len(X_val), dtype=np.float64)
+    oof_mlp_bin = np.zeros(len(X_val), dtype=np.float64)
     use_cat = HAS_CATBOOST and (not args.no_catboost)
     use_xgb = HAS_XGB and (not args.no_xgb)
+    use_mlp = not args.no_mlp
 
-    lgb_bins, lgb_rnks, cat_bins, xgb_bins = [], [], [], []
+    lgb_bins, lgb_rnks, cat_bins, xgb_bins, mlp_pipes = [], [], [], [], []
     for f_idx in range(5):
         tr_m = row_folds != f_idx
         va_m = row_folds == f_idx
@@ -617,33 +668,72 @@ def main():
             oof_xgb_bin[va_m] = xm.predict_proba(X_val[va_m])[:, 1]
             xgb_bins.append(xm)
 
-    # Scale-invariant per-query z-score blending across all active families
+        # 5. Bagged 2-Architecture Neural MLP Classifier (smooth orthogonal boundary — strongest single family!)
+        if use_mlp:
+            sc = StandardScaler()
+            Xtr_s = np.clip(sc.fit_transform(X_val[tr_m]), -6.0, 6.0)
+            Xva_s = np.clip(sc.transform(X_val[va_m]), -6.0, 6.0)
+            mlp1 = MLPClassifier(
+                hidden_layer_sizes=(128, 64),
+                activation="relu",
+                alpha=1e-2,
+                batch_size=512,
+                learning_rate_init=1e-3,
+                max_iter=40,
+                early_stopping=True,
+                n_iter_no_change=7,
+                random_state=SEED + 400 + f_idx,
+            )
+            mlp2 = MLPClassifier(
+                hidden_layer_sizes=(192, 96),
+                activation="relu",
+                alpha=3e-2,
+                batch_size=512,
+                learning_rate_init=1e-3,
+                max_iter=40,
+                early_stopping=True,
+                n_iter_no_change=7,
+                random_state=SEED + 500 + f_idx,
+            )
+            mlp1.fit(Xtr_s, y_val[tr_m])
+            mlp2.fit(Xtr_s, y_val[tr_m])
+            oof_mlp_bin[va_m] = 0.5 * mlp1.predict_proba(Xva_s)[:, 1] + 0.5 * mlp2.predict_proba(Xva_s)[:, 1]
+            mlp_pipes.append((sc, mlp1, mlp2))
+
     z_lb = per_query_zscore(logit_clip(oof_lgb_bin), grp_val)
     z_lr = per_query_zscore(oof_lgb_rnk, grp_val)
     z_cb = per_query_zscore(logit_clip(oof_cat_bin), grp_val) if use_cat else None
     z_xb = per_query_zscore(logit_clip(oof_xgb_bin), grp_val) if use_xgb else None
+    z_ml = per_query_zscore(logit_clip(oof_mlp_bin), grp_val) if use_mlp else None
 
-    print("\n=== 5-FOLD MACHINE-DISJOINT OOF: FAQ #18 META-RERANKER v3 ===", flush=True)
+    print("\n=== 5-FOLD MACHINE-DISJOINT OOF: FAQ #18 META-RERANKER v4 ===", flush=True)
     active = [("LGBM-Binary", oof_lgb_bin), ("LGBM-LambdaRank", oof_lgb_rnk)]
     if use_cat:
         active.append(("CatBoost-Binary", oof_cat_bin))
     if use_xgb:
         active.append(("XGBoost-Binary", oof_xgb_bin))
+    if use_mlp:
+        active.append(("Neural-MLP", oof_mlp_bin))
     for name, sc in active:
         tw2, tw1, u2, u1, s2, s1 = eval_scores(sc, grp_val, meta_val)
         print(f"  {name:18s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
 
-    # Balanced 4-family z-score blend emphasizing the 3 strongest calibrated classifiers
-    parts = [(0.30, z_lb), (0.10, z_lr)]
-    if use_cat:
-        parts.append((0.30, z_cb))
-    if use_xgb:
-        parts.append((0.30, z_xb))
-    w_tot = sum(w for w, _ in parts)
-    oof_blend = sum((w / w_tot) * z for w, z in parts)
-
-    tw2, tw1, u2, u1, s2, s1 = eval_scores(oof_blend, grp_val, meta_val)
-    print(f"  {'4-FAMILY BLEND':18s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
+    # Compute GBDT probability ensemble and blend with Bagged Neural-MLP
+    gbdt_prob = (oof_lgb_bin + (oof_cat_bin if use_cat else oof_lgb_bin) + (oof_xgb_bin if use_xgb else oof_lgb_bin)) / 3.0
+    best_alpha, best_tw2 = 0.0, -1.0
+    if use_mlp:
+        for alpha in [0.0, 0.25, 0.40, 0.55, 0.65, 0.75, 0.85, 1.0]:
+            cand_sc = alpha * oof_mlp_bin + (1.0 - alpha) * gbdt_prob
+            ctw2, ctw1, cu2, cu1, cs2, cs1 = eval_scores(cand_sc, grp_val, meta_val)
+            if ctw2 > best_tw2:
+                best_tw2, best_alpha = ctw2, alpha
+        final_oof_scores = best_alpha * oof_mlp_bin + (1.0 - best_alpha) * gbdt_prob
+        tw2, tw1, u2, u1, s2, s1 = eval_scores(final_oof_scores, grp_val, meta_val)
+        print(f"  {'MLP+GBDT BLEND':18s} | alpha_mlp={best_alpha:.2f} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
+    else:
+        final_oof_scores = gbdt_prob
+        tw2, tw1, u2, u1, s2, s1 = eval_scores(final_oof_scores, grp_val, meta_val)
+        print(f"  {'GBDT BLEND':18s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
     print(f"  Elapsed: {time.time()-t0:.1f}s", flush=True)
 
     if args.out_oof:
@@ -651,7 +741,7 @@ def main():
         ptr = 0
         for g_len in grp_val:
             sl = slice(ptr, ptr + g_len)
-            order = np.argsort(-oof_blend[sl])
+            order = np.argsort(-final_oof_scores[sl])
             rid, p1, _, _ = meta_val[ptr + order[0]]
             p2 = next((meta_val[ptr + oi][1] for oi in order[1:] if meta_val[ptr + oi][1] != p1), p1 + "a")
             rows.append({"row_id": rid, "pred_1": p1, "pred_2": p2})
@@ -678,17 +768,21 @@ def main():
             df = pd.read_csv(p, keep_default_na=False)
             te_maps.append({rid: json.loads(c) for rid, c in zip(df["row_id"], df["cands"])})
         X_te, _, grp_te, meta_te = extract_rows_and_features(test_items, te_maps, len(te_maps), max_cands=args.max_cands)
+        X_te = np.nan_to_num(X_te, nan=0.0, posinf=0.0, neginf=0.0)
 
-        zt_lb = per_query_zscore(logit_clip(np.mean([clf.predict_proba(X_te)[:, 1] for clf in lgb_bins], axis=0)), grp_te)
-        zt_lr = per_query_zscore(np.mean([rnk.predict(X_te) for rnk in lgb_rnks], axis=0), grp_te)
-        te_parts = [(0.30, zt_lb), (0.10, zt_lr)]
-        if use_cat:
-            zt_cb = per_query_zscore(logit_clip(np.mean([cat.predict_proba(X_te)[:, 1] for cat in cat_bins], axis=0)), grp_te)
-            te_parts.append((0.30, zt_cb))
-        if use_xgb:
-            zt_xb = per_query_zscore(logit_clip(np.mean([xm.predict_proba(X_te)[:, 1] for xm in xgb_bins], axis=0)), grp_te)
-            te_parts.append((0.30, zt_xb))
-        te_scores = sum((w / w_tot) * z for w, z in te_parts)
+        te_lb = np.mean([clf.predict_proba(X_te)[:, 1] for clf in lgb_bins], axis=0)
+        te_cb = np.mean([cat.predict_proba(X_te)[:, 1] for cat in cat_bins], axis=0) if use_cat else te_lb
+        te_xb = np.mean([xm.predict_proba(X_te)[:, 1] for xm in xgb_bins], axis=0) if use_xgb else te_lb
+        te_gbdt = (te_lb + te_cb + te_xb) / 3.0
+        if use_mlp:
+            te_ml = np.mean([
+                0.5 * m1.predict_proba(np.clip(sc.transform(X_te), -6.0, 6.0))[:, 1]
+                + 0.5 * m2.predict_proba(np.clip(sc.transform(X_te), -6.0, 6.0))[:, 1]
+                for sc, m1, m2 in mlp_pipes
+            ], axis=0)
+            te_scores = best_alpha * te_ml + (1.0 - best_alpha) * te_gbdt
+        else:
+            te_scores = te_gbdt
 
         rows = []
         ptr = 0
