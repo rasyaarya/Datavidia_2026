@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """
-100% Legal FAQ #18 Multi-Family GBDT Candidate Reranker v2 (ZERO Decoder, ZERO GPU!)
-Blends 3 diverse GBDT families on strict 5-fold machine-disjoint CV (folds_seed42.parquet):
+100% Legal FAQ #18 Multi-Family GBDT Candidate Reranker v3 (ZERO Decoder, ZERO GPU!)
+Blends 4 diverse GBDT families on strict 5-fold machine-disjoint CV (folds_seed42.parquet):
   1. LightGBM Binary Classifier (leaf-wise logloss)
   2. LightGBM LambdaRank (directly optimizes Top-2 NDCG ranking)
-  3. CatBoost Binary Classifier (symmetric oblivious trees — orthogonal inductive bias)
+  3. CatBoost Binary Classifier (symmetric oblivious trees)
+  4. XGBoost Binary Classifier (depth-wise regularized hist trees)
 
-Upgrades in v2:
-  - Unnormalized calibrated probability mass exp(lp) + Reciprocal Rank Fusion (RRF)
-  - Query-group relative features (diff from query max for mean_prob, mean_lp, unnorm_mass, MBR)
-  - Richer FAQ #18 support profile: last-word length diff, pos%2 length diff, end-aligned shifts,
-    input->output edit-distance consistency, char-repetition rate diff, bigram overlap, exact-copy rate
-  - Top-16 union candidates per query (eliminates tail clipping for ENC-04 Top-16 beams)
+Upgrades in v3:
+  - Conditional State-Trigger Support Profile (100% automated FAQ #18):
+    computes empirical support distributions (len_diff, end1, start1, first-char shift)
+    CONDITIONED on the exact state of the query word:
+      (pos % 3, pos % 4, len(in_last) % 2, first_char_is_vowel, prev_word_last_is_vowel)
+  - Scale-invariant per-query z-score blending across all 4 GBDT families
+  - Unclipped TTA mass + Reciprocal Rank Fusion + query-group relative diffs + Top-16 union
 """
 
 import argparse
@@ -31,6 +33,12 @@ try:
     HAS_CATBOOST = True
 except Exception:
     HAS_CATBOOST = False
+
+try:
+    import xgboost as xgb
+    HAS_XGB = True
+except Exception:
+    HAS_XGB = False
 
 SEED = 42
 W_UNSEEN_T = 4250.0 / 4700.0
@@ -59,8 +67,18 @@ def char_rep_rate(w: str) -> float:
     return sum(1 for i in range(1, len(w)) if w[i] == w[i - 1]) / float(len(w) - 1)
 
 
+def word_state_keys(idx: int, a: str, prev_a: str):
+    return (
+        ("p3", idx % 3),
+        ("p4", idx % 4),
+        ("lp", len(a) % 2),
+        ("fv", 1 if (a and a[0] in VOWELS) else 0),
+        ("pv", (1 if (prev_a and prev_a[-1] in VOWELS) else 0) if idx > 0 else 2),
+    )
+
+
 def build_support_profile(sup_pairs):
-    """Extract 100% legal FAQ #18 machine profile strictly from its support (in, out) pairs."""
+    """Extract 100% legal FAQ #18 machine profile + conditional state profiles from support pairs."""
     ldiffs = Counter()
     ldiffs_pos0 = Counter()
     ldiffs_last = Counter()
@@ -73,6 +91,13 @@ def build_support_profile(sup_pairs):
     shifts_fwd = Counter()
     shifts_end = Counter()
     shifts_rev = Counter()
+
+    # Conditional state-trigger counters (FAQ #18)
+    cond_tot = Counter()
+    cond_ld = defaultdict(Counter)
+    cond_e1 = defaultdict(Counter)
+    cond_s1 = defaultdict(Counter)
+    cond_sh0 = defaultdict(Counter)
 
     tot_words = 0
     tot_pos0 = 0
@@ -93,6 +118,7 @@ def build_support_profile(sup_pairs):
         n_w = min(len(wi), len(wo))
         for idx in range(n_w):
             a, b = wi[idx], wo[idx]
+            prev_a = wi[idx - 1] if idx > 0 else ""
             tot_words += 1
             ld = len(b) - len(a)
             ldiffs[ld] += 1
@@ -121,6 +147,16 @@ def build_support_profile(sup_pairs):
             v_ratios.append(sum(c in VOWELS for c in b) / max(1, len(b)))
             io_eds.append(edit_dist_norm(a, b))
             rep_rates.append(char_rep_rate(b))
+
+            sh0 = (ord(b[0]) - ord(a[0])) % 26 if (a and b) else -1
+            for sk in word_state_keys(idx, a, prev_a):
+                cond_tot[sk] += 1
+                cond_ld[sk][ld] += 1
+                if b:
+                    cond_e1[sk][b[-1]] += 1
+                    cond_s1[sk][b[0]] += 1
+                if sh0 >= 0:
+                    cond_sh0[sk][sh0] += 1
 
             Lmin = min(len(a), len(b))
             if Lmin > 0:
@@ -163,15 +199,15 @@ def build_support_profile(sup_pairs):
         "v_ratio_mean": float(np.mean(v_ratios)) if v_ratios else 0.4,
         "io_ed_mean": float(np.mean(io_eds)) if io_eds else 0.5,
         "rep_rate_mean": float(np.mean(rep_rates)) if rep_rates else 0.05,
+        "cond_tot": cond_tot,
+        "cond_ld": cond_ld,
+        "cond_e1": cond_e1,
+        "cond_s1": cond_s1,
+        "cond_sh0": cond_sh0,
     }
 
 
 def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
-    """
-    items: list of (row_id, task_id, query_in, sup_profile, tgt_word, is_tr)
-    model_cand_maps: list of dicts {row_id: [(word, logp), ...]}
-    Returns: X (np.float32), y (np.int32), groups (list of int), meta (list of (row_id, word, tgt, is_tr))
-    """
     X_rows = []
     y_rows = []
     groups = []
@@ -181,8 +217,10 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
         wi = q_in.split(" ")
         nw = len(wi)
         in_last = wi[-1]
+        prev_in = wi[-2] if nw >= 2 else ""
         in_len = len(in_last)
         pos_mod2 = (nw - 1) % 2
+        q_state_keys = word_state_keys(nw - 1, in_last, prev_in)
 
         per_m_prob = []
         per_m_unnorm = []
@@ -215,7 +253,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                 lpmap[w] = sc
                 rmap[w] = rank_idx
                 probs_sorted.append(p)
-                union_words[w] = union_words.get(w, 0.0) + p + 0.5 * u
+                union_words[w] = union_words.get(w, 0.0) + p + 0.15 * u
             ent = -sum(p * math.log(max(p, 1e-12)) for p in probs_sorted)
             marg = probs_sorted[0] - (probs_sorted[1] if len(probs_sorted) > 1 else 0.0)
             per_m_prob.append(pmap)
@@ -233,7 +271,6 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
         z_mbr = sum(cand_w_prob) + 1e-12
         cand_w_prob = [p / z_mbr for p in cand_w_prob]
 
-        # First pass over candidates in this query to compute group-relative stats
         q_feats = []
         q_mean_p = []
         q_sum_u = []
@@ -287,7 +324,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                 (ld - prof["ld_mean"]) / (prof["ld_std"] + 0.1),
             ])
 
-            # 2. Support Length-Diff Consistency (overall, pos0, last-word, pos%2)
+            # 2. Global Support Length-Diff Consistency
             ld_freq = prof["ldiffs"].get(ld, 0) / prof["tot_words"]
             ld_pos0_freq = prof["ldiffs_pos0"].get(ld, 0) / prof["tot_pos0"]
             ld_last_freq = prof["ldiffs_last"].get(ld, 0) / prof["tot_last"]
@@ -301,10 +338,7 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
             s1 = prof["start1"].get(w[0], 0) / prof["tot_words"] if lw >= 1 else 0.0
             s2 = prof["start2"].get(w[:2], 0) / prof["tot_words"] if lw >= 2 else 0.0
             unseen_ch = sum(1 for c in w if c not in prof["out_chars"]) / max(1, lw)
-            if lw >= 2:
-                bg_seen = sum(1 for j in range(lw - 1) if w[j:j + 2] in prof["out_bigrams"]) / float(lw - 1)
-            else:
-                bg_seen = 0.0
+            bg_seen = (sum(1 for j in range(lw - 1) if w[j:j + 2] in prof["out_bigrams"]) / float(lw - 1)) if lw >= 2 else 0.0
             vr = sum(c in VOWELS for c in w) / max(1, lw)
             vr_diff = abs(vr - prof["v_ratio_mean"])
             rep_diff = abs(char_rep_rate(w) - prof["rep_rate_mean"])
@@ -330,7 +364,21 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
                 sf_score = se_score = sr_score = cf = cr = 0.0
             f.extend([sf_score, se_score, sr_score, abs(cf - prof["copy_fwd_rate"]), abs(cr - prof["copy_rev_rate"])])
 
-            # 5. Minimum Bayes Risk (MBR) Consensus Similarity
+            # 5. Conditional State-Trigger Support Consistency (20 features, 100% FAQ #18)
+            sh0 = (ord(w[0]) - ord(in_last[0])) % 26 if (in_last and w) else -1
+            for sk in q_state_keys:
+                ct = prof["cond_tot"].get(sk, 0)
+                if ct > 0:
+                    inv_ct = 1.0 / float(ct)
+                    c_ld = prof["cond_ld"][sk].get(ld, 0) * inv_ct
+                    c_e1 = prof["cond_e1"][sk].get(w[-1], 0) * inv_ct if lw >= 1 else 0.0
+                    c_s1 = prof["cond_s1"][sk].get(w[0], 0) * inv_ct if lw >= 1 else 0.0
+                    c_sh = prof["cond_sh0"][sk].get(sh0, 0) * inv_ct if sh0 >= 0 else 0.0
+                else:
+                    c_ld = c_e1 = c_s1 = c_sh = -0.1
+                f.extend([c_ld, c_e1, c_s1, c_sh])
+
+            # 6. Minimum Bayes Risk (MBR) Consensus Similarity
             mbr_sim = sum(cand_w_prob[cj] * edit_dist_norm(w, w2) for cj, w2 in enumerate(cand_list))
             f.append(mbr_sim)
 
@@ -340,7 +388,6 @@ def extract_rows_and_features(items, model_cand_maps, n_models, max_cands=16):
             q_mean_lp.append(mean_lp)
             q_mbr.append(mbr_sim)
 
-        # Append query-group relative features (huge lift for tree rankers!)
         max_mp = max(q_mean_p)
         max_su = max(q_sum_u)
         max_mlp = max(q_mean_lp)
@@ -370,6 +417,11 @@ def per_query_zscore(scores, groups):
         out[sl] = (s - np.mean(s)) / (np.std(s) + 1e-6)
         ptr += g
     return out
+
+
+def logit_clip(p):
+    p = np.clip(p, 1e-7, 1.0 - 1e-7)
+    return np.log(p / (1.0 - p))
 
 
 def eval_scores(scores, groups, meta):
@@ -409,6 +461,7 @@ def main():
     parser.add_argument("--out_oof", type=str, default="")
     parser.add_argument("--max_cands", type=int, default=16)
     parser.add_argument("--no_catboost", action="store_true")
+    parser.add_argument("--no_xgb", action="store_true")
     args = parser.parse_args()
 
     t0 = time.time()
@@ -449,11 +502,10 @@ def main():
         df = pd.read_csv(p, keep_default_na=False)
         oof_maps.append({rid: json.loads(c) for rid, c in zip(df["row_id"], df["cands"])})
 
-    print(f"Extracting FAQ #18 v2 features for {len(val_items)} val queries across {len(oof_maps)} models...", flush=True)
+    print(f"Extracting FAQ #18 v3 features for {len(val_items)} val queries across {len(oof_maps)} models...", flush=True)
     X_val, y_val, grp_val, meta_val = extract_rows_and_features(val_items, oof_maps, len(oof_maps), max_cands=args.max_cands)
     print(f"Built X_val={X_val.shape} in {time.time()-t0:.1f}s", flush=True)
 
-    # Strict 5-fold machine-disjoint CV
     unique_tids = sorted({x[1] for x in val_items})
     rng = np.random.RandomState(SEED)
     rng.shuffle(unique_tids)
@@ -466,9 +518,11 @@ def main():
     oof_lgb_bin = np.zeros(len(X_val), dtype=np.float64)
     oof_lgb_rnk = np.zeros(len(X_val), dtype=np.float64)
     oof_cat_bin = np.zeros(len(X_val), dtype=np.float64)
+    oof_xgb_bin = np.zeros(len(X_val), dtype=np.float64)
     use_cat = HAS_CATBOOST and (not args.no_catboost)
+    use_xgb = HAS_XGB and (not args.no_xgb)
 
-    lgb_bins, lgb_rnks, cat_bins = [], [], []
+    lgb_bins, lgb_rnks, cat_bins, xgb_bins = [], [], [], []
     for f_idx in range(5):
         tr_m = row_folds != f_idx
         va_m = row_folds == f_idx
@@ -534,6 +588,7 @@ def main():
                 depth=6,
                 l2_leaf_reg=5.0,
                 random_seed=SEED + 200 + f_idx,
+                allow_writing_files=False,
                 thread_count=-1,
                 verbose=0,
             )
@@ -541,29 +596,54 @@ def main():
             oof_cat_bin[va_m] = cat.predict_proba(X_val[va_m])[:, 1]
             cat_bins.append(cat)
 
-    # Standardize each model's per-query scores (z-score) for scale-invariant blending
-    p_lgb_bin = per_query_zscore(np.log(np.clip(oof_lgb_bin, 1e-7, 1.0 - 1e-7) / np.clip(1.0 - oof_lgb_bin, 1e-7, 1.0)), grp_val)
-    p_lgb_rnk = per_query_zscore(oof_lgb_rnk, grp_val)
-    p_cat_bin = per_query_zscore(np.log(np.clip(oof_cat_bin, 1e-7, 1.0 - 1e-7) / np.clip(1.0 - oof_cat_bin, 1e-7, 1.0)), grp_val) if use_cat else None
+        # 4. XGBoost Binary Classifier
+        if use_xgb:
+            xm = xgb.XGBClassifier(
+                n_estimators=700,
+                learning_rate=0.025,
+                max_depth=6,
+                subsample=0.8,
+                colsample_bytree=0.75,
+                min_child_weight=10,
+                reg_alpha=1.5,
+                reg_lambda=5.0,
+                tree_method="hist",
+                eval_metric="logloss",
+                early_stopping_rounds=50,
+                random_state=SEED + 300 + f_idx,
+                n_jobs=-1,
+            )
+            xm.fit(X_val[tr_m], y_val[tr_m], eval_set=[(X_val[va_m], y_val[va_m])], verbose=False)
+            oof_xgb_bin[va_m] = xm.predict_proba(X_val[va_m])[:, 1]
+            xgb_bins.append(xm)
 
-    print("\n=== 5-FOLD MACHINE-DISJOINT OOF: FAQ #18 META-RERANKER v2 ===", flush=True)
-    for name, sc in [
-        ("LGBM-Binary", oof_lgb_bin),
-        ("LGBM-LambdaRank", oof_lgb_rnk),
-    ] + ([("CatBoost-Binary", oof_cat_bin)] if use_cat else []):
-        tw2, tw1, u2, u1, s2, s1 = eval_scores(sc, grp_val, meta_val)
-        print(f"  {name:16s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
+    # Scale-invariant per-query z-score blending across all active families
+    z_lb = per_query_zscore(logit_clip(oof_lgb_bin), grp_val)
+    z_lr = per_query_zscore(oof_lgb_rnk, grp_val)
+    z_cb = per_query_zscore(logit_clip(oof_cat_bin), grp_val) if use_cat else None
+    z_xb = per_query_zscore(logit_clip(oof_xgb_bin), grp_val) if use_xgb else None
 
-    # Fixed balanced blend (zero overfit) emphasizing LambdaRank + CatBoost diversity
+    print("\n=== 5-FOLD MACHINE-DISJOINT OOF: FAQ #18 META-RERANKER v3 ===", flush=True)
+    active = [("LGBM-Binary", oof_lgb_bin), ("LGBM-LambdaRank", oof_lgb_rnk)]
     if use_cat:
-        w_blend = (0.25, 0.45, 0.30)
-        oof_blend = w_blend[0] * p_lgb_bin + w_blend[1] * p_lgb_rnk + w_blend[2] * p_cat_bin
-    else:
-        w_blend = (0.40, 0.60, 0.0)
-        oof_blend = w_blend[0] * p_lgb_bin + w_blend[1] * p_lgb_rnk
+        active.append(("CatBoost-Binary", oof_cat_bin))
+    if use_xgb:
+        active.append(("XGBoost-Binary", oof_xgb_bin))
+    for name, sc in active:
+        tw2, tw1, u2, u1, s2, s1 = eval_scores(sc, grp_val, meta_val)
+        print(f"  {name:18s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
+
+    # Balanced 4-family z-score blend emphasizing the 3 strongest calibrated classifiers
+    parts = [(0.30, z_lb), (0.10, z_lr)]
+    if use_cat:
+        parts.append((0.30, z_cb))
+    if use_xgb:
+        parts.append((0.30, z_xb))
+    w_tot = sum(w for w, _ in parts)
+    oof_blend = sum((w / w_tot) * z for w, z in parts)
 
     tw2, tw1, u2, u1, s2, s1 = eval_scores(oof_blend, grp_val, meta_val)
-    print(f"  {'BLEND ' + str(w_blend):16s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
+    print(f"  {'4-FAMILY BLEND':18s} | TW-Acc@2={tw2:.5f} (Acc@1={tw1:.5f}) | UnseenT={u2:.5f} | SeenTR={s2:.5f}", flush=True)
     print(f"  Elapsed: {time.time()-t0:.1f}s", flush=True)
 
     if args.out_oof:
@@ -599,16 +679,16 @@ def main():
             te_maps.append({rid: json.loads(c) for rid, c in zip(df["row_id"], df["cands"])})
         X_te, _, grp_te, meta_te = extract_rows_and_features(test_items, te_maps, len(te_maps), max_cands=args.max_cands)
 
-        te_lgb_bin = np.mean([clf.predict_proba(X_te)[:, 1] for clf in lgb_bins], axis=0)
-        te_lgb_rnk = np.mean([rnk.predict(X_te) for rnk in lgb_rnks], axis=0)
-        pt_lb = per_query_zscore(np.log(np.clip(te_lgb_bin, 1e-7, 1.0 - 1e-7) / np.clip(1.0 - te_lgb_bin, 1e-7, 1.0)), grp_te)
-        pt_lr = per_query_zscore(te_lgb_rnk, grp_te)
+        zt_lb = per_query_zscore(logit_clip(np.mean([clf.predict_proba(X_te)[:, 1] for clf in lgb_bins], axis=0)), grp_te)
+        zt_lr = per_query_zscore(np.mean([rnk.predict(X_te) for rnk in lgb_rnks], axis=0), grp_te)
+        te_parts = [(0.30, zt_lb), (0.10, zt_lr)]
         if use_cat:
-            te_cat_bin = np.mean([cat.predict_proba(X_te)[:, 1] for cat in cat_bins], axis=0)
-            pt_cb = per_query_zscore(np.log(np.clip(te_cat_bin, 1e-7, 1.0 - 1e-7) / np.clip(1.0 - te_cat_bin, 1e-7, 1.0)), grp_te)
-            te_scores = w_blend[0] * pt_lb + w_blend[1] * pt_lr + w_blend[2] * pt_cb
-        else:
-            te_scores = w_blend[0] * pt_lb + w_blend[1] * pt_lr
+            zt_cb = per_query_zscore(logit_clip(np.mean([cat.predict_proba(X_te)[:, 1] for cat in cat_bins], axis=0)), grp_te)
+            te_parts.append((0.30, zt_cb))
+        if use_xgb:
+            zt_xb = per_query_zscore(logit_clip(np.mean([xm.predict_proba(X_te)[:, 1] for xm in xgb_bins], axis=0)), grp_te)
+            te_parts.append((0.30, zt_xb))
+        te_scores = sum((w / w_tot) * z for w, z in te_parts)
 
         rows = []
         ptr = 0
