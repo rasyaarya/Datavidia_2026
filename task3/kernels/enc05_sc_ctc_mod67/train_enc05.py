@@ -1028,14 +1028,16 @@ def main():
                 best_score = tw
                 torch.save(ema_eval_model.state_dict(), best_ckpt)
                 print(f"  >> Saved new best EMA checkpoint ({best_score:.5f})", flush=True)
-            torch.save({
-                "epoch": epoch,
-                "model": base_model.state_dict(),
-                "ema": ema.shadow,
-                "opt": optimizer.state_dict(),
-                "sched": scheduler.state_dict(),
-                "best_score": best_score,
-            }, last_ckpt)
+
+        # Save resumable last_ckpt EVERY epoch (~3s) so disconnects never lose >1 epoch!
+        torch.save({
+            "epoch": epoch,
+            "model": base_model.state_dict(),
+            "ema": ema.shadow,
+            "opt": optimizer.state_dict(),
+            "sched": scheduler.state_dict(),
+            "best_score": best_score,
+        }, last_ckpt)
 
         if elapsed_min >= CFG["max_train_minutes"]:
             print(f"Reached time budget ({elapsed_min:.1f}m). Stopping training.", flush=True)
