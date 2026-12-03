@@ -24,3 +24,14 @@
 | ENC-ENS-01 | **Pure Encoder Ensemble (`ENC-01 0.40 + ENC-02 0.60`)** | 100% Pure Encoder Prob-Mixture (`ENC-01` Position-CE + `ENC-02` Alignment-Free CTC, `T=1.0`, `0.00% fb`) | **0.59340** | **0.59000** | **0.62556** | **0.48910** | — | — | **0.62340** | `01150405cf7c7e318859adc37521f339` | **LEGAL SUBMIT #1 CALIBRATED (LB = CV +3.00%)** |
 | ENC-03 (Running) | **Jalur E1+ (Rich-EDA Target-Focused Pure Encoder + FAQ #18 Full Mod-p & Shift Alignment)** | `hilalnich/datavidia26-task3-enc03-richeda-bienc`: 12L d512 (~39M), 341-d per-letter mod `{2,3,4,5}` + prev first/last char + support fwd/rev/mirror shift + direct aligned/mirror query slots + 12 target queries/ep + `dropout=0.15` + `wd=0.08` + `ls=0.03` + full 48ep cosine + M=12 TTA | *RUNNING* | — | — | — | — | — | — | — | **IN PROGRESS (Kaggle GPU #1)** |
 | ENC-04 (Ready) | **Jalur E2+ (Rich-EDA Target-Focused Pure CTC Encoder + FAQ #18 Full Mod-p & Shift)** | `task3/kernels/enc04_richeda_ctc/train_enc04.py`: 12L d512 (~39M), 28-Slot Alignment-Free CTC + 341-d per-letter mod `{2,3,4,5}` + prev boundary + support shifts + 10 target queries/ep + full 48ep cosine + M=12 TTA (`SEED=777`) — siap dijalankan di **Google Colab GPU** atau akun Kaggle tim lain (`hilalnich` mencapai batas 30j/minggu) | *READY* | — | — | — | — | — | — | — | **READY (Colab / Teammate Kaggle GPU)** |
+
+
+---
+
+## Lessons Learned untuk Kompetisi Data Science / ML Selanjutnya (Post-Mortem Task 3)
+
+1. **Kunci Aturan & Arsitektur Legal Sejak Hari 1:** Jangan habiskan 70% kuota GPU pada arsitektur yang berisiko terbentur FAQ/aturan (seperti decoder-only/causal). Selalu konfirmasi aturan teknis ke panitia di hari pertama sebelum scaling GPU.
+2. **Jangan Terlalu Lama di LR Tinggi (`Warmup-Stable-Decay`):** Pada training terbatas waktu (T4/Colab), selalu sesuaikan `max_epochs` dengan budget jam nyata agar LR benar-benar turun (*cosine decay* ke `1.5e-5`), bukan terjebak di LR `4–5e-4` saat deadline mendekat.
+3. **Wajib Save Checkpoint Setiap Epoch & Inferensi Test-First:** Selalu simpan `*_last.pt` setiap epoch (~3 detik) agar disconnect Colab tidak membuang 2–3 epoch, dan selalu jalankan **Test Inference FIRST** (`batch_size` aman OOM) sebelum OOF.
+4. **Reranking Multi-Keluarga (Neural-MLP + GBDT) & Fitur Forensik Data Sangat Tinggi ROI-nya (0 GPU):** Di Task 3, **Meta-Reranker v4 (`Bagged Neural-MLP + LGBM + CatBoost + XGBoost`, 98 fitur FAQ #18 termasuk *Position-Wise Character Consensus*)** menaikkan 5-fold CV **`+1.44%`** dalam 3 menit di CPU — jauh lebih cepat dan murah daripada menambah belasan jam GPU.
+5. **Untuk Generasi Sekuens Pure Encoder-Only (`0.85–0.90+`):** Single-pass CTC punya batas struktural (*conditional independence* antar karakter). Untuk kompetisi serupa di masa depan, bangun **Iterative Mask-Predict / Bidirectional Diffusion + Word-by-Word Rollout** sejak Hari 1 (bukan di jam-jam terakhir lewat warm-start CTC).
