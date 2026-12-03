@@ -41,15 +41,36 @@ def run_tta_worker_safe(
 ):
     model.eval()
     use_amp = str(device).startswith("cuda")
+    sent_cache = {}
+    def get_sup_enc(sin, sout):
+        k = (sin, sout)
+        v = sent_cache.get(k)
+        if v is None:
+            v = m4.encode_support_sentence_rich(sin, sout)
+            sent_cache[k] = v
+        return v
+
     tasks = []
     for rid, q_inp, sup_list, _ in items:
+        qt, qd, qw, qm, last_rel, _ = m4.encode_query_ctc_target_focused(q_inp, out_last_word=None, n_slots=m4.N_SLOTS)
         n_sup = len(sup_list)
         rng = np.random.default_rng(stable_int_seed(f"enc04_tta_{rid}"))
         for p_i in range(n_tta):
             order = list(range(n_sup)) if p_i == 0 else rng.permutation(n_sup).tolist()
-            perm_sup = [sup_list[j] for j in order]
-            tk, df, wv, wm, sl, last_abs = m4.build_rich_ctc_sequence(perm_sup, q_inp, max_seq_len=m4.CFG["max_seq_len"])
-            tasks.append((rid, p_i, tk, df, wv, wm, sl, last_abs))
+            toks = [m4.CLS_ID]; dfeats = [m4.SPEC_FEAT]; wvecs = [m4.ZERO_CONT]; wmap = [0]
+            for j in order:
+                st, sd, sw, sm = get_sup_enc(sup_list[j][0], sup_list[j][1])
+                off = len(wvecs) - 1
+                wvecs.extend(sw[1:])
+                toks.extend(st); dfeats.extend(sd)
+                wmap.extend([0 if m_i == 0 else (m_i + off) for m_i in sm])
+            sup_len = len(toks)
+            off = len(wvecs) - 1
+            wvecs.extend(qw[1:])
+            toks.extend(qt); dfeats.extend(qd)
+            wmap.extend([0 if m_i == 0 else (m_i + off) for m_i in qm])
+            last_abs = sup_len + last_rel
+            tasks.append((rid, p_i, toks, dfeats, wvecs, wmap, sup_len, last_abs))
 
     # Sort by length for minimal padding; longest TR sequences run in small batches cleanly
     tasks.sort(key=lambda x: len(x[2]))
