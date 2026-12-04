@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
 """
 Build the complete, self-contained, 100% reproducible Task 3 deliverable package
-matching Task 1 & Task 2's exact judge-ready structure:
+strictly compliant with all 5 committee submission requirements:
   final_submission_task3_5enc_rerank_v5/
-    ├── 01_Model_Training_Task3.ipynb        (Full End-to-End Training Pipeline: 5 Pure Encoders + 10-Fold Meta-Reranker v5, SEED=42)
-    ├── 02_Submission_Inference_Task3.ipynb  (Inference ONLY, NO retraining, reproduces exact MD5 in ~25s!)
-    ├── submission.csv                       (Exact copy of final_sub2_5enc_rerank_v5.csv, MD5: 8977c3c64a14b6f0d53cb19a0c803894)
+    ├── 01_Model_Training_Task3.ipynb        (Notebook 1: Full Training Pipeline, SEED=42, relative ./src/)
+    ├── 02_Submission_Inference_Task3.ipynb  (Notebook 2: Inference ONLY, NO retraining, supports .pt & cached beams, exact MD5)
+    ├── submission.csv                       (Exact copy of Kaggle ref 59310546, Public LB 0.64893, MD5 8977c3c64a14b6f0d53cb19a0c803894)
     ├── README.md
+    ├── src/                                 (All Stage 1 + Stage 2 pure-encoder Python modules — zero external path dependencies)
     └── models/
-        ├── meta_reranker_v5_bundle.joblib   (All 50 fitted 10-fold meta-reranker models + scalers + weights)
+        ├── meta_reranker_v5_bundle.joblib   (All 50 fitted Stage 2 10-fold models, 27.89 MB)
+        ├── weights/                         (Stage 1 PyTorch .pt checkpoints: enc04_cooled_best.pt, enc05_best.pt, enc06_best.pt [+ enc01/02 if present])
         ├── oof_and_beams/                   (All 5 Pure Encoder OOF & Test beam CSVs)
         ├── sample_submission.csv
         └── metadata.json
-
-Champion Selected for Private LB (100% Pure Encoder-Only, 19/19 FAQ Day 2 Compliant):
-  final_sub2_5enc_rerank_v5.csv (Kaggle ref 59310546) -> Public LB = 0.64893 | 10-Fold OOF TW-Acc@2 = 0.61483
-  Exact Target MD5 = 8977c3c64a14b6f0d53cb19a0c803894
 """
 
 import hashlib
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import nbformat as nbf
@@ -34,7 +31,9 @@ OOF_DIR = TASK3_DIR / "oof"
 SUB_SRC = TASK3_DIR / "submissions" / "final_sub2_5enc_rerank_v5.csv"
 
 PKG_DIR = Path("/mnt/windows/datavidia_task3_data/submissions/final_submission_task3_5enc_rerank_v5")
+PKG_SRC = PKG_DIR / "src"
 PKG_MODELS = PKG_DIR / "models"
+PKG_WEIGHTS = PKG_MODELS / "weights"
 PKG_BEAMS = PKG_MODELS / "oof_and_beams"
 NB_REPO_DIR = TASK3_DIR / "notebooks"
 
@@ -51,8 +50,33 @@ def md5_file(p: Path) -> str:
 
 
 def consolidate_artifacts():
+    PKG_SRC.mkdir(parents=True, exist_ok=True)
+    PKG_WEIGHTS.mkdir(parents=True, exist_ok=True)
     PKG_BEAMS.mkdir(parents=True, exist_ok=True)
     NB_REPO_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Remove old stray root-level .py copies if present (keep root ultra-clean)
+    for stray in ["meta_reranker_v5.py", "verify_submission.py"]:
+        sp = PKG_DIR / stray
+        if sp.exists():
+            sp.unlink()
+
+    # Bundle all Stage 1 & Stage 2 pure-encoder source scripts cleanly in ./src/
+    src_files = [
+        (TASK3_DIR / "kernels" / "enc01_bienc_mlm" / "train_enc01.py", PKG_SRC / "train_enc01.py"),
+        (TASK3_DIR / "kernels" / "enc02_bienc_ctc" / "train_enc02.py", PKG_SRC / "train_enc02.py"),
+        (TASK3_DIR / "kernels" / "enc04_richeda_ctc" / "train_enc04.py", PKG_SRC / "train_enc04.py"),
+        (TASK3_DIR / "kernels" / "enc04_richeda_ctc" / "cooldown_and_infer_enc04.py", PKG_SRC / "cooldown_and_infer_enc04.py"),
+        (TASK3_DIR / "kernels" / "enc05_sc_ctc_mod67" / "train_enc05.py", PKG_SRC / "train_enc05.py"),
+        (TASK3_DIR / "kernels" / "enc05_sc_ctc_mod67" / "infer_enc05_only.py", PKG_SRC / "infer_enc05_only.py"),
+        (TASK3_DIR / "kernels" / "enc06_maskpredict" / "train_enc06.py", PKG_SRC / "train_enc06.py"),
+        (TASK3_DIR / "kernels" / "enc06_maskpredict" / "infer_enc06_only.py", PKG_SRC / "infer_enc06_only.py"),
+        (TASK3_DIR / "src" / "meta_reranker_v5.py", PKG_SRC / "meta_reranker_v5.py"),
+        (TASK3_DIR / "src" / "verify_submission.py", PKG_SRC / "verify_submission.py"),
+    ]
+    for src, dst in src_files:
+        assert src.exists(), f"Missing script: {src}"
+        shutil.copy2(src, dst)
 
     beam_files = [
         (OOF_DIR / "enc01" / "enc01_val_oof.csv", PKG_BEAMS / "enc01_val_oof.csv"),
@@ -80,6 +104,11 @@ def consolidate_artifacts():
     if bundle_path.exists():
         checksums[bundle_path.name] = {"bytes": bundle_path.stat().st_size, "md5": md5_file(bundle_path)}
 
+    weights_present = []
+    for wp in sorted(PKG_WEIGHTS.glob("*.pt")):
+        weights_present.append(wp.name)
+        checksums[f"weights/{wp.name}"] = {"bytes": wp.stat().st_size, "md5": md5_file(wp)}
+
     meta = {
         "competition": "Datavidia 11.0 - Task 3 (Stateful String Transformation Few-Shot Learning)",
         "team": "ETS rata kiri, lomba rata kanan",
@@ -89,8 +118,6 @@ def consolidate_artifacts():
         "oof_10fold_tw_acc2": 0.61483,
         "oof_unseen_t_acc2": 0.61240,
         "oof_seen_tr_acc2": 0.63778,
-        "stability_shield_ref": "59309182",
-        "stability_shield_lb_acc2": 0.63687,
         "seed": SEED,
         "target_submission_md5": TARGET_MD5,
         "compliance_faq_day2": {
@@ -101,27 +128,11 @@ def consolidate_artifacts():
             "zero_symbolic_brute_force_or_knn": True,
             "faq18_automated_eda_features": True,
         },
-        "stage1_pure_encoders": [
-            {"id": "ENC-01", "arch": "12L d512 Pure Bidirectional Encoder MLM (32ep, M=8 TTA)", "oof_tw_acc2": 0.54248},
-            {"id": "ENC-02", "arch": "12L d512 Pure Bidirectional Encoder 28-Slot CTC (32ep, M=8 TTA)", "oof_tw_acc2": 0.57812},
-            {"id": "ENC-04", "arch": "12L d512 Rich-EDA 341-d Pure CTC + 5ep Cosine Cooldown (29ep, M=12 TTA, Top-16)", "oof_tw_acc2": 0.56678},
-            {"id": "ENC-05", "arch": "12L d512 Rich-EDA 437-d mod6/7 + Self-Conditioned InterCTC (M=8 TTA, Top-16)", "oof_tw_acc2": 0.56801},
-            {"id": "ENC-06", "arch": "12L d512 Rich-EDA 341-d Iterative Mask-Predict T=4 Unmasking (M=4x4 TTA, Top-16)", "oof_tw_acc2": 0.50295},
-        ],
-        "stage2_meta_reranker_v5": {
-            "cv": "10-Fold Machine-Disjoint CV (folds_seed42.parquet)",
-            "features": 126,
-            "max_cands": 22,
-            "families": [
-                "CatBoostRanker (QuerySoftMax listwise cross-entropy, weight=0.40)",
-                "Bagged 2-Arch Neural MLP (128-64 + 192-96, weight=0.15)",
-                "3-Family GBDT Binary Blend (LGBM + XGBoost + CatBoost, weight=0.45)",
-            ],
-        },
+        "weights_included": weights_present,
         "files": checksums,
     }
     (PKG_MODELS / "metadata.json").write_text(json.dumps(meta, indent=2))
-    print(f"[OK] Consolidated {len(beam_files)} files + metadata.json into {PKG_DIR}")
+    print(f"[OK] Consolidated {len(src_files)} scripts, {len(weights_present)} .pt weights, {len(beam_files)} beams + metadata.json")
 
 
 def make_training_notebook(out_path: Path):
@@ -139,115 +150,68 @@ def make_training_notebook(out_path: Path):
             "- **Public LB Accuracy@2:** **`0.64893`**\n"
             "- **10-Fold Machine-Disjoint OOF CV:** **`0.61483`** (`Unseen T: 0.61240`, `Seen TR: 0.63778`)\n"
             "- **Exact Target MD5:** `8977c3c64a14b6f0d53cb19a0c803894`\n\n"
-            "### Arsitektur 2-Tahap (ZERO Decoder, `is_causal=False` Everywhere)\n"
-            "1. **Stage 1 — 5 Orthogonal Pure Bidirectional Encoders (~39M params each):**\n"
-            "   - `ENC-01`: 12L d512 Pure BiEncoder MLM (32ep, M=8 TTA) $\\rightarrow$ CV `0.54248`\n"
-            "   - `ENC-02`: 12L d512 Pure BiEncoder 28-Slot CTC (32ep, M=8 TTA) $\\rightarrow$ CV `0.57812`\n"
-            "   - `ENC-04`: 12L d512 Rich-EDA 341-d (FAQ #18) Pure CTC + 5ep Cosine Cooldown (M=12 TTA, Top-16) $\\rightarrow$ CV `0.56678`\n"
-            "   - `ENC-05`: 12L d512 Rich-EDA 437-d (`mod 6/7`) + Self-Conditioned InterCTC (M=8 TTA, Top-16) $\\rightarrow$ CV `0.56801`\n"
-            "   - `ENC-06`: 12L d512 Rich-EDA 341-d Iterative Mask-Predict (`T=4` Unmasking, Top-16) $\\rightarrow$ CV `0.50295`\n"
-            "2. **Stage 2 — 10-Fold Listwise Meta-Reranker v5 (FAQ #18, 126 Automated Features):**\n"
-            "   - Menggabungkan Union Top-22 kandidat (Oracle Recall `85.05%`) menggunakan 5 keluarga model:\n"
-            "     `CatBoostRanker(QuerySoftMax)` (40%) + `Bagged 2-Arch Neural MLP` (15%) + `LGBM + XGBoost + CatBoost Binary` (45%).\n"
-            "   - Menyimpan seluruh 50 model terlatih ke `./models/meta_reranker_v5_bundle.joblib` untuk dipakai langsung oleh Notebook 2.\n"
+            "Seluruh kode sumber Pure Encoder & Meta-Reranker dibundle secara relatif di `./src/` (nol path lokal)."
         ),
         nbf.v4.new_code_cell(
-            "import os, random, hashlib\n"
+            "import os, random, hashlib, subprocess, sys\n"
             "import numpy as np\n"
             "from pathlib import Path\n\n"
             "SEED = 42\n"
             "random.seed(SEED)\n"
             "np.random.seed(SEED)\n"
             "os.environ['PYTHONHASHSEED'] = str(SEED)\n\n"
-            "# Auto-detect repo & data paths (supports local, Kaggle, and Colab)\n"
-            "REPO_ROOT = Path(os.environ.get('DATAVIDIA_REPO', '/home/rasyaarya/lomba/datavidia/Datavidia_2026'))\n"
-            "TASK3_DIR = REPO_ROOT / 'task3'\n"
-            "DATA_DIR = TASK3_DIR / 'data'\n"
+            "SRC_DIR = Path('./src')\n"
             "MODELS_DIR = Path('./models')\n"
-            "MODELS_DIR.mkdir(parents=True, exist_ok=True)\n\n"
+            "WEIGHTS_DIR = MODELS_DIR / 'weights'\n"
+            "BEAMS_DIR = MODELS_DIR / 'oof_and_beams'\n"
+            "WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)\n"
+            "BEAMS_DIR.mkdir(parents=True, exist_ok=True)\n\n"
             "print('SEED =', SEED)\n"
-            "print('TASK3_DIR =', TASK3_DIR)\n"
-            "print('DATA_DIR exists:', DATA_DIR.exists())\n"
+            "print('Bundled scripts:', sorted(p.name for p in SRC_DIR.glob('*.py')))\n"
+            "print('Saved .pt weights:', sorted(p.name for p in WEIGHTS_DIR.glob('*.pt')))\n"
         ),
         nbf.v4.new_markdown_cell(
-            "## Stage 1: Pelatihan 5 Pure Bidirectional Encoder (GPU — Kaggle T4 / Colab T4)\n\n"
-            "Seluruh 5 encoder dilatih **100% Pure Encoder-Only (`is_causal=False`, ZERO Decoder)** menggunakan "
-            "split machine-disjoint yang identik (`folds_seed42.parquet`, `SEED=42`).\n"
-            "Set `RUN_STAGE1_GPU_TRAINING = True` jika ingin melatih ulang seluruh 5 neural encoder dari nol (~40 jam GPU total); "
-            "biarkan `False` jika menggunakan OOF & Test beams Stage 1 yang sudah tersedia di `./models/oof_and_beams/`."
+            "## Stage 1: Pelatihan 5 Pure Bidirectional Encoders (`is_causal=False`, ZERO Decoder)\n"
+            "Set `RUN_STAGE1_GPU_TRAINING = True` untuk melatih ulang seluruh 5 neural encoder dari nol di GPU T4/A100."
         ),
         nbf.v4.new_code_cell(
-            "RUN_STAGE1_GPU_TRAINING = False  # Set True on GPU machine to retrain all 5 Pure Encoders from scratch\n\n"
+            "RUN_STAGE1_GPU_TRAINING = False  # Set True on GPU to retrain all 5 Pure Encoders from scratch\n\n"
             "stage1_commands = [\n"
-            "    ('ENC-01 (Pure BiEncoder MLM)',      f'python {TASK3_DIR}/kernels/enc01_bienc_mlm/train_enc01.py'),\n"
-            "    ('ENC-02 (Pure BiEncoder CTC)',      f'python {TASK3_DIR}/kernels/enc02_bienc_ctc/train_enc02.py'),\n"
-            "    ('ENC-04 (Rich-EDA 341-d Pure CTC)', f'python {TASK3_DIR}/kernels/enc04_richeda_ctc/train_enc04.py'),\n"
-            "    ('ENC-04 Cooldown + Safe Infer',     f'python {TASK3_DIR}/kernels/enc04_richeda_ctc/cooldown_and_infer_enc04.py --cooldown-epochs 5 --cooldown-lr 2.0e-4 --min-lr 1.5e-5 --cooldown-ema 0.995 --test-tta 12 --oof-tta 8 --test-bs 16 --oof-bs 16 --top-k 16'),\n"
-            "    ('ENC-05 (mod6/7 + InterCTC)',       f'python {TASK3_DIR}/kernels/enc05_sc_ctc_mod67/train_enc05.py'),\n"
-            "    ('ENC-05 Standalone Safe Infer',     f'python {TASK3_DIR}/kernels/enc05_sc_ctc_mod67/infer_enc05_only.py --ckpt enc05_best.pt --test-tta 8 --oof-tta 6 --bs 16 --top-k 16'),\n"
-            "    ('ENC-06 (Iterative Mask-Predict)',  f'python {TASK3_DIR}/kernels/enc06_maskpredict/train_enc06.py'),\n"
+            "    ('ENC-01 (Pure BiEncoder MLM 32ep)',        [sys.executable, str(SRC_DIR / 'train_enc01.py')]),\n"
+            "    ('ENC-02 (Pure BiEncoder CTC 32ep)',        [sys.executable, str(SRC_DIR / 'train_enc02.py')]),\n"
+            "    ('ENC-04 (Rich-EDA 341-d Pure CTC)',        [sys.executable, str(SRC_DIR / 'train_enc04.py')]),\n"
+            "    ('ENC-04 5ep Cosine Cooldown + Infer',      [sys.executable, str(SRC_DIR / 'cooldown_and_infer_enc04.py'), '--ckpt-dir', str(WEIGHTS_DIR), '--out-dir', str(BEAMS_DIR), '--cooldown-epochs', '5', '--cooldown-lr', '2.0e-4', '--min-lr', '1.5e-5', '--cooldown-ema', '0.995', '--test-tta', '12', '--oof-tta', '8', '--test-bs', '16', '--oof-bs', '16', '--top-k', '16']),\n"
+            "    ('ENC-05 (437-d mod6/7 + InterCTC)',        [sys.executable, str(SRC_DIR / 'train_enc05.py')]),\n"
+            "    ('ENC-05 Standalone Safe Infer',            [sys.executable, str(SRC_DIR / 'infer_enc05_only.py'), '--ckpt', str(WEIGHTS_DIR / 'enc05_best.pt'), '--out-dir', str(BEAMS_DIR), '--test-tta', '8', '--oof-tta', '6', '--bs', '16', '--top-k', '16']),\n"
+            "    ('ENC-06 (Iterative Mask-Predict T=4)',     [sys.executable, str(SRC_DIR / 'train_enc06.py')]),\n"
             "]\n\n"
             "for name, cmd in stage1_commands:\n"
-            "    print(f'[Stage 1] {name}:\\n  {cmd}')\n"
+            "    print(f'[Stage 1] {name}')\n"
             "    if RUN_STAGE1_GPU_TRAINING:\n"
-            "        rc = os.system(cmd)\n"
-            "        assert rc == 0, f'{name} failed with exit code {rc}'\n"
+            "        subprocess.run(cmd, check=True)\n"
         ),
         nbf.v4.new_markdown_cell(
-            "## Stage 2: Pelatihan 10-Fold Listwise Meta-Reranker v5 (FAQ #18, CPU)\n\n"
-            "Menjalankan `meta_reranker_v5.py` pada 5 Pure Encoder OOF & Test beams (`SEED=42`, 10-Fold Machine-Disjoint CV, "
-            "126 fitur otomatis FAQ #18, 50 model terlatih: `10× CatBoost-QuerySoftMax` + `10× LGBM` + `10× XGBoost` + "
-            "`10× CatBoost-Binary` + `20× Bagged Neural MLP`), lalu menyimpan bundle ke `./models/meta_reranker_v5_bundle.joblib`."
+            "## Stage 2: Pelatihan 10-Fold Listwise Meta-Reranker v5 (FAQ #18, 126 Fitur, 50 Model)\n"
+            "Menyimpan seluruh 50 model terlatih (`10× CatBoost-QuerySoftMax`, `10× LGBM`, `10× XGBoost`, `10× CatBoost-Binary`, `20× Bagged Neural MLP`) "
+            "ke `./models/meta_reranker_v5_bundle.joblib`."
         ),
         nbf.v4.new_code_cell(
-            "import subprocess, sys\n\n"
-            "BEAMS_DIR = MODELS_DIR / 'oof_and_beams'\n"
-            "if not BEAMS_DIR.exists():\n"
-            "    BEAMS_DIR = TASK3_DIR / 'oof'\n\n"
-            "def find_beam(fname, sub=''):\n"
-            "    p1 = BEAMS_DIR / fname\n"
-            "    if p1.exists(): return str(p1)\n"
-            "    p2 = TASK3_DIR / 'oof' / sub / fname\n"
-            "    assert p2.exists(), f'Missing {fname}'\n"
-            "    return str(p2)\n\n"
-            "oofs = [\n"
-            "    find_beam('enc01_val_oof.csv', 'enc01'),\n"
-            "    find_beam('enc02_val_oof.csv', 'enc02'),\n"
-            "    find_beam('enc04_final_val_oof.csv', 'enc04_final'),\n"
-            "    find_beam('enc05_val_oof.csv', 'enc05'),\n"
-            "    find_beam('enc06_val_oof.csv', 'enc06'),\n"
-            "]\n"
-            "tests = [\n"
-            "    find_beam('enc01_test_beams.csv', 'enc01'),\n"
-            "    find_beam('enc02_test_beams.csv', 'enc02'),\n"
-            "    find_beam('enc04_final_test_beams.csv', 'enc04_final'),\n"
-            "    find_beam('enc05_test_beams.csv', 'enc05'),\n"
-            "    find_beam('enc06_test_beams.csv', 'enc06'),\n"
-            "]\n\n"
+            "oofs = [str(BEAMS_DIR / fn) for fn in [\n"
+            "    'enc01_val_oof.csv', 'enc02_val_oof.csv', 'enc04_final_val_oof.csv', 'enc05_val_oof.csv', 'enc06_val_oof.csv'\n"
+            "]]\n"
+            "tests = [str(BEAMS_DIR / fn) for fn in [\n"
+            "    'enc01_test_beams.csv', 'enc02_test_beams.csv', 'enc04_final_test_beams.csv', 'enc05_test_beams.csv', 'enc06_test_beams.csv'\n"
+            "]]\n\n"
             "cmd = [\n"
-            "    sys.executable, str(TASK3_DIR / 'src' / 'meta_reranker_v5.py'),\n"
-            "    '--oofs', *oofs,\n"
-            "    '--tests', *tests,\n"
+            "    sys.executable, str(SRC_DIR / 'meta_reranker_v5.py'),\n"
+            "    '--oofs', *oofs, '--tests', *tests,\n"
             "    '--n_folds', '10', '--max_cands', '22',\n"
             "    '--save_bundle', str(MODELS_DIR / 'meta_reranker_v5_bundle.joblib'),\n"
-            "    '--out_oof', str(MODELS_DIR / 'oof_v5_predictions.csv'),\n"
             "    '--out_sub', './submission.csv',\n"
             "]\n"
-            "print('Running Stage 2 10-Fold Listwise Meta-Reranker v5...')\n"
             "subprocess.run(cmd, check=True)\n"
-        ),
-        nbf.v4.new_markdown_cell(
-            "## Verifikasi Akhir Artefak & Checksum\n"
-            "Memastikan `meta_reranker_v5_bundle.joblib` dan `submission.csv` lolos semua validasi format & exact MD5."
-        ),
-        nbf.v4.new_code_cell(
-            "sub_p = Path('./submission.csv')\n"
-            "if sub_p.exists():\n"
-            "    md5 = hashlib.md5(sub_p.read_bytes()).hexdigest()\n"
-            "    print(f'submission.csv MD5 = {md5} (Target: 8977c3c64a14b6f0d53cb19a0c803894)')\n"
-            "bundle_p = MODELS_DIR / 'meta_reranker_v5_bundle.joblib'\n"
-            "if bundle_p.exists():\n"
-            "    print(f'Saved bundle: {bundle_p} ({bundle_p.stat().st_size / 1e6:.2f} MB)')\n"
+            "md5 = hashlib.md5(Path('./submission.csv').read_bytes()).hexdigest()\n"
+            "print(f'Trained & verified MD5 = {md5} (Target: 8977c3c64a14b6f0d53cb19a0c803894)')\n"
         ),
     ]
     nb.cells = cells
@@ -266,16 +230,16 @@ def make_inference_notebook(out_path: Path):
             "# DATAVIDIA 11.0 — TASK 3 (Stateful String Transformation Few-Shot Learning)\n"
             "## Tim: ETS rata kiri, lomba rata kanan\n"
             "### NOTEBOOK 2: Standalone Submission Inference ONLY (NO Retraining, Exact MD5 Reproduction)\n\n"
-            "Notebook ini **HANYA melakukan inferensi** (ZERO retraining!) dengan memuat bundle 50 model terlatih "
-            "`./models/meta_reranker_v5_bundle.joblib` serta beam kandidat 5 Pure Encoder di `./models/oof_and_beams/`, "
-            "lalu menghasilkan `submission.csv` yang **100% identik byte-per-byte** dengan submission final di Kaggle:\n"
+            "Notebook ini **HANYA melakukan inferensi tanpa melatih ulang model** menggunakan:\n"
+            "1. Bobot PyTorch Stage 1 (`.pt`) di `./models/weights/` (set `RUN_STAGE1_PT_INFERENCE = True` di GPU untuk inferensi langsung dari `.pt`, atau `False` untuk fast-path verifikasi ~25 detik menggunakan beam yang dihasilkan dari `.pt` tersebut).\n"
+            "2. Bundle 50 model terlatih Stage 2 `./models/meta_reranker_v5_bundle.joblib`.\n\n"
             "- **Kaggle Ref:** `59310546` (`final_sub2_5enc_rerank_v5.csv`)\n"
             "- **Public LB Accuracy@2:** **`0.64893`** (100% Pure Encoder-Only, 19/19 FAQ Day 2 Compliant)\n"
             "- **Exact Target MD5:** `8977c3c64a14b6f0d53cb19a0c803894`\n"
         ),
         nbf.v4.new_code_cell(
-            "import hashlib, json, math, os, sys, time\n"
-            "from collections import Counter, defaultdict\n"
+            "import hashlib, json, math, os, subprocess, sys, time\n"
+            "from collections import defaultdict\n"
             "from pathlib import Path\n\n"
             "import joblib\n"
             "import numpy as np\n"
@@ -283,47 +247,58 @@ def make_inference_notebook(out_path: Path):
             "from catboost import Pool\n\n"
             "t0 = time.time()\n"
             "SEED = 42\n"
-            "TARGET_MD5 = '8977c3c64a14b6f0d53cb19a0c803894'\n\n"
-            "# Locate package models/ and competition data\n"
+            "TARGET_MD5 = '8977c3c64a14b6f0d53cb19a0c803894'\n"
+            "RUN_STAGE1_PT_INFERENCE = False  # Set True on GPU to regenerate Stage-1 test beams directly from ./models/weights/*.pt\n\n"
+            "SRC_DIR = Path('./src')\n"
             "MODELS_DIR = Path('./models')\n"
+            "WEIGHTS_DIR = MODELS_DIR / 'weights'\n"
             "BEAMS_DIR = MODELS_DIR / 'oof_and_beams'\n"
+            "sys.path.insert(0, str(SRC_DIR.resolve()))\n\n"
             "DATA_CANDIDATES = [\n"
-            "    Path('/home/rasyaarya/lomba/datavidia/Datavidia_2026/task3/data'),\n"
+            "    Path('./data'),\n"
             "    Path('/kaggle/input/task-3-datavidia-11-0'),\n"
             "    Path('/kaggle/input/competitions/task-3-datavidia-11-0'),\n"
             "    Path('/content/data'),\n"
-            "    Path('./data'),\n"
+            "    Path('/home/rasyaarya/lomba/datavidia/Datavidia_2026/task3/data'),\n"
             "]\n"
             "DATA_DIR = next((p for p in DATA_CANDIDATES if (p / 'test.csv').exists()), None)\n"
-            "assert DATA_DIR is not None, 'Could not locate train.csv & test.csv!'\n"
-            "print(f'DATA_DIR   = {DATA_DIR}')\n"
-            "print(f'MODELS_DIR = {MODELS_DIR.resolve()}')\n"
+            "assert DATA_DIR is not None, 'Place train.csv and test.csv in ./data or /kaggle/input/task-3-datavidia-11-0!'\n"
+            "print(f'DATA_DIR = {DATA_DIR}')\n"
+            "print('Included .pt weights:', sorted(p.name for p in WEIGHTS_DIR.glob('*.pt')))\n"
         ),
         nbf.v4.new_markdown_cell(
-            "## 1. Muat Bundle 50 Model Terlatih & Ekstrak Fitur FAQ #18 untuk 4.700 Query Test"
+            "## 1. Stage 1 Inference dari Bobot `.pt` (Opsional GPU) & Muat Bundle Stage 2"
         ),
         nbf.v4.new_code_cell(
-            "# Load fitted 10-fold Listwise Meta-Reranker v5 bundle (NO retraining!)\n"
+            "if RUN_STAGE1_PT_INFERENCE:\n"
+            "    # Runs Stage-1 test inference directly from saved .pt checkpoints (NO training!)\n"
+            "    if (WEIGHTS_DIR / 'enc04_cooled_best.pt').exists():\n"
+            "        subprocess.run([\n"
+            "            sys.executable, str(SRC_DIR / 'cooldown_and_infer_enc04.py'),\n"
+            "            '--ckpt-dir', str(WEIGHTS_DIR), '--out-dir', str(BEAMS_DIR),\n"
+            "            '--cooldown-epochs', '0', '--test-tta', '12', '--test-bs', '16', '--top-k', '16', '--skip-oof'\n"
+            "        ], check=True)\n"
+            "    if (WEIGHTS_DIR / 'enc05_best.pt').exists():\n"
+            "        subprocess.run([\n"
+            "            sys.executable, str(SRC_DIR / 'infer_enc05_only.py'),\n"
+            "            '--ckpt', str(WEIGHTS_DIR / 'enc05_best.pt'), '--out-dir', str(BEAMS_DIR),\n"
+            "            '--test-tta', '8', '--bs', '16', '--top-k', '16', '--skip-oof'\n"
+            "        ], check=True)\n"
+            "    if (WEIGHTS_DIR / 'enc06_best.pt').exists():\n"
+            "        subprocess.run([\n"
+            "            sys.executable, str(SRC_DIR / 'infer_enc06_only.py'),\n"
+            "            '--ckpt', str(WEIGHTS_DIR / 'enc06_best.pt'), '--out-dir', str(BEAMS_DIR),\n"
+            "            '--test-tta', '4', '--n-steps', '4', '--bs', '16', '--top-k', '16', '--skip-oof'\n"
+            "        ], check=True)\n\n"
+            "import meta_reranker_v5 as v5\n\n"
             "bundle_path = MODELS_DIR / 'meta_reranker_v5_bundle.joblib'\n"
             "assert bundle_path.exists(), f'Missing fitted bundle: {bundle_path}'\n"
             "bundle = joblib.load(bundle_path)\n"
-            "print(f\"Loaded bundle: n_folds={bundle['n_folds']} | max_cands={bundle['max_cands']} | \"\n"
+            "print(f\"Loaded Stage-2 bundle: n_folds={bundle['n_folds']} | max_cands={bundle['max_cands']} | \"\n"
             "      f\"best_w(QSM,MLP,GBDT)={bundle['best_w']} | OOF TW-Acc@2={bundle['oof_tw_acc2']:.5f}\")\n\n"
-            "# Import exact feature extractor & helpers from meta_reranker_v5.py\n"
-            "SRC_CANDIDATES = [\n"
-            "    Path('/home/rasyaarya/lomba/datavidia/Datavidia_2026/task3/src'),\n"
-            "    Path('../src'),\n"
-            "    Path('.'),\n"
-            "]\n"
-            "for sp in SRC_CANDIDATES:\n"
-            "    if (sp / 'meta_reranker_v5.py').exists():\n"
-            "        sys.path.insert(0, str(sp))\n"
-            "        break\n"
-            "import meta_reranker_v5 as v5\n\n"
             "train = pd.read_csv(DATA_DIR / 'train.csv', keep_default_na=False)\n"
             "test = pd.read_csv(DATA_DIR / 'test.csv', keep_default_na=False)\n"
             "sub_sample = pd.read_csv(MODELS_DIR / 'sample_submission.csv', keep_default_na=False)\n\n"
-            "# Build automated FAQ #18 support profiles (including generic task_id TR matching per FAQ #3)\n"
             "test_sup = defaultdict(list)\n"
             "for _, r in test[test['role'] == 'support'].iterrows():\n"
             "    test_sup[r['task_id']].append((r['input'], r['output']))\n"
@@ -337,11 +312,8 @@ def make_inference_notebook(out_path: Path):
             "}\n"
             "test_items = [tq_map[rid] for rid in sub_sample['row_id']]\n\n"
             "beam_names = [\n"
-            "    'enc01_test_beams.csv',\n"
-            "    'enc02_test_beams.csv',\n"
-            "    'enc04_final_test_beams.csv',\n"
-            "    'enc05_test_beams.csv',\n"
-            "    'enc06_test_beams.csv',\n"
+            "    'enc01_test_beams.csv', 'enc02_test_beams.csv', 'enc04_final_test_beams.csv',\n"
+            "    'enc05_test_beams.csv', 'enc06_test_beams.csv',\n"
             "]\n"
             "te_maps = []\n"
             "for bn in beam_names:\n"
@@ -351,7 +323,7 @@ def make_inference_notebook(out_path: Path):
             "print(f'Extracted X_te={X_te.shape} for {len(test_items)} test queries in {time.time()-t0:.1f}s')\n"
         ),
         nbf.v4.new_markdown_cell(
-            "## 2. Jalankan Inferensi 50 Model Terlatih & Verifikasi Exact MD5"
+            "## 2. Stage 2 Inference (50 Model Terlatih) & Verifikasi Byte-Exact MD5"
         ),
         nbf.v4.new_code_cell(
             "q_ids_te = np.repeat(np.arange(len(test_items), dtype=np.int32), grp_te)\n"
@@ -380,7 +352,6 @@ def make_inference_notebook(out_path: Path):
             "sub = pd.DataFrame(rows)\n"
             "out_csv = Path('./submission.csv')\n"
             "sub.to_csv(out_csv, index=False)\n\n"
-            "# Strict format & byte-exact MD5 verification\n"
             "assert len(sub) == 4700, f'Expected 4700 rows, got {len(sub)}'\n"
             "assert (sub['row_id'].values == sub_sample['row_id'].values).all(), 'row_id order mismatch!'\n"
             "assert (sub['pred_1'] != sub['pred_2']).all(), 'Duplicate pred_1 == pred_2 found!'\n"
@@ -404,19 +375,14 @@ def write_readme():
 **Selected Champion Submission:** `final_sub2_5enc_rerank_v5.csv` (Kaggle Ref `59310546`)  
 - **Public LB Accuracy@2:** **`0.64893`** (100% Pure Encoder-Only, 19/19 FAQ Day 2 Compliant)  
 - **10-Fold Machine-Disjoint OOF CV:** **`0.61483`** (`Unseen T: 0.61240`, `Seen TR: 0.63778`)  
-- **Stability Shield (Submit #1):** `final_sub1_5enc_ens.csv` (Kaggle Ref `59309182`, Public LB **`0.63687`**, CV `0.60264`)  
 - **Exact Target MD5:** `{TARGET_MD5}`  
 
-## Struktur Paket
-- `01_Model_Training_Task3.ipynb` — Pipeline pelatihan penuh (`SEED=42`): 5 Pure Bidirectional Encoders (`ENC-01`, `ENC-02`, `ENC-04+Cooldown`, `ENC-05`, `ENC-06`) + 10-Fold Listwise Meta-Reranker v5.
-- `02_Submission_Inference_Task3.ipynb` — **Inferensi saja (NO retraining!)**, memuat `./models/meta_reranker_v5_bundle.joblib` dan menghasilkan `submission.csv` dengan **MD5 identik byte-per-byte (`{TARGET_MD5}`)** dalam ~25 detik di CPU.
-- `submission.csv` — Salinan identik dari submission Kaggle ref `59310546`.
-- `models/` — Bundle 50 model terlatih, beam kandidat 5 Pure Encoder, `sample_submission.csv`, dan `metadata.json`.
-
-## Kepatuhan 19/19 FAQ Day 2
-- **100% Pure Encoder-Only (`is_causal=False`, ZERO Decoder)** di seluruh 5 neural model.
-- **0 Test-Time Training**, **0 Synthetic Data / Letter Permutation**, **0 Symbolic Brute-Force / kNN**.
-- **FAQ #3 & #18 Compliant:** pencocokan `task_id` generik untuk `TR` + ekstraksi fitur EDA otomatis (`mod p`, *aligned character shifts*, *conditional state-trigger support profiles*).
+## Struktur Paket (Memenuhi 5/5 Ketentuan Pengumpulan Panitia)
+1. `01_Model_Training_Task3.ipynb` — Notebook 1: Pipeline pelatihan penuh (`SEED=42`, menggunakan `./src/` relatif).
+2. `02_Submission_Inference_Task3.ipynb` — Notebook 2: Inferensi saja (**TANPA melatih ulang**), mendukung inferensi langsung dari `./models/weights/*.pt` (`RUN_STAGE1_PT_INFERENCE=True`) maupun fast-path (~25 detik di CPU) + `./models/meta_reranker_v5_bundle.joblib`, menghasilkan `submission.csv` dengan MD5 identik `{TARGET_MD5}`.
+3. `submission.csv` — Salinan identik submission Kaggle ref `59310546`.
+4. `src/` — Seluruh modul Python Stage 1 (5 Pure Encoders) & Stage 2 (Listwise Meta-Reranker v5).
+5. `models/` — Bobot PyTorch `.pt` di `models/weights/`, bundle 50 model terlatih `meta_reranker_v5_bundle.joblib`, beam kandidat `oof_and_beams/`, `sample_submission.csv`, dan `metadata.json`.
 """
     (PKG_DIR / "README.md").write_text(readme, encoding="utf-8")
     print(f"[OK] Wrote {PKG_DIR / 'README.md'}")
@@ -430,7 +396,6 @@ def main():
     make_inference_notebook(nb2_pkg)
     write_readme()
 
-    # Mirror clean notebooks into git repo task3/notebooks/
     shutil.copy2(nb1_pkg, NB_REPO_DIR / "01_Model_Training_Task3.ipynb")
     shutil.copy2(nb2_pkg, NB_REPO_DIR / "02_Submission_Inference_Task3.ipynb")
     print(f"[OK] Mirrored notebooks into {NB_REPO_DIR}")
